@@ -3,9 +3,9 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.30.3] — 2026-10-15
+## [1.0.0] — 2026-12-12
 
-**Upgrade:** after `npm i -g neuromcp@0.30.3` run `npx neuromcp-enable-consolidation`
+**Upgrade:** after `npm i -g neuromcp@1.0.0` run `npx neuromcp-enable-consolidation`
 (copies the new consolidation scripts to `~/.neuromcp/scripts/`) and
 `npx neuromcp-init-wiki` (updates the persist hook). Until then the old
 scripts keep running and `neuromcp-doctor` reports the hook as outdated.
@@ -46,6 +46,17 @@ scripts keep running and `neuromcp-doctor` reports the hook as outdated.
   The doctor now resolves the model exactly like the runtime, and its
   recovery advice names the model that built the index.
 
+### Changed
+
+- **Decision questions find the decision, not just the topic.** A hybrid
+  search whose query asks what is currently decided ("current", "now",
+  "huidige") or what was approved ("approved", "goedgekeurd") looks past the
+  normal candidate window for first-hand user memories with high source trust
+  that are relevant to the query, and ranks an explicit revision ("correction",
+  "supersedes") or an affirmative approval ahead of proposals about the same
+  topic. Validity, trust, namespace and relevance filters are unchanged, and
+  other searches return exactly the same results as before.
+
 ### Added
 
 - **Projects outside `~/projects`.** `~/.neuromcp/project-dirs.json` maps a
@@ -59,7 +70,7 @@ scripts keep running and `neuromcp-doctor` reports the hook as outdated.
   `--estimate` (default) makes no model calls. `--pilot N` writes results to
   `review-queue/reprocess-pilot/` without touching the wiki. `--apply` appends
   only re-audited sections, under the consolidation lock. Exhausted batches now
-  record their source sessions; files from before 0.30.3 do not, and are only
+  record their source sessions; files from before 1.0.0 do not, and are only
   processed with `--accept-guessed-sources` — their sources are guessed from
   raw sessions, so provenance is weaker (the source list is kept in an HTML
   comment in the section). Recovered sections never produce facts, so old
