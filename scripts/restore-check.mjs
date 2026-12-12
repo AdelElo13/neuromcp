@@ -234,9 +234,17 @@ async function getJson(url, timeoutMs = 30000) {
 
 /** @param {number} port */
 function listenerPids(port) {
-  const r = spawnSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 10000 });
-  if (r.error) fail('ownership_unverifiable', 'lsof unavailable; cannot verify the listener is ours');
-  return r.stdout.split('\n').map(s => s.trim()).filter(Boolean).map(Number);
+  // Use only system paths: a user-controlled PATH must not be able to spoof this check.
+  const paths = process.platform === 'linux' ? ['/usr/bin/lsof', '/usr/sbin/lsof'] : ['/usr/sbin/lsof'];
+  for (const executable of paths) {
+    const r = spawnSync(executable, ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 10000 });
+    if (r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === 'ENOENT') continue;
+    if (r.error || (r.status !== 0 && r.status !== 1)) break;
+    const ids = r.stdout.split('\n').map(s => s.trim()).filter(Boolean);
+    if ((r.status === 1 && ids.length > 0) || ids.some(id => !/^[1-9]\d*$/.test(id))) break;
+    return ids.map(Number);
+  }
+  fail('ownership_unverifiable', 'lsof unavailable or returned invalid data; cannot verify the listener is ours');
 }
 
 /**

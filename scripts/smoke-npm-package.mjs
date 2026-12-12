@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -32,21 +33,29 @@ const npmEnv = {
   npm_config_globalconfig: join(root, 'global-npmrc'),
   npm_config_cache: join(root, 'npm-cache'),
 };
-let client;
 const connect = async () => {
-  client = new Client({ name: 'package-smoke', version: '1.0.0' });
-  await client.connect(new StdioClientTransport({
+  const client = new Client({ name: 'package-smoke', version: '1.0.0' });
+  const transport = new StdioClientTransport({
     command: process.execPath,
     args: [join(prefix, 'node_modules', 'neuromcp', 'bin', 'neuromcp.mjs')],
     cwd: prefix,
     stderr: 'inherit',
     env,
-  }));
+  });
+  try {
+    await client.connect(transport);
+    return client;
+  } catch (error) {
+    await transport.close();
+    throw error;
+  }
 };
-const call = async (name, args) => {
+/** @param {Client} client @param {string} name @param {Record<string, unknown>} args @returns {Promise<unknown>} */
+const call = async (client, name, args) => {
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 45_000 });
   assert.equal(result.isError ?? false, false, JSON.stringify(result));
-  return JSON.parse(result.content[0].text);
+  const value = z.object({ content: z.array(z.object({ text: z.string() })).nonempty() }).parse(result);
+  return JSON.parse(value.content[0].text);
 };
 
 try {
@@ -71,22 +80,25 @@ try {
   });
   assert.equal(install.status, 0, String(install.error ?? install.signal ?? 'npm install failed'));
   const content = 'Acme smoke: the preferred delivery color is violet.';
-  await connect();
-  assert.equal(client.getServerVersion()?.version, version);
-  const list = await client.listTools();
-  assert(list.tools.some(tool => tool.name === 'search_memory'));
-  const stats = await call('memory_stats', { namespace: 'package-smoke' });
-  assert.equal(stats.embeddings.status, 'ok', JSON.stringify(stats.embeddings));
-  assert.equal(stats.embeddings.vector_search, 'enabled');
-  const stored = await call('store_memory', { content, namespace: 'package-smoke', source: 'user' });
-  assert.equal(typeof stored.id, 'string', JSON.stringify(stored));
-  await client.close();
-  await connect();
-  const found = await call('search_memory', { query: 'preferred delivery color', namespace: 'package-smoke' });
-  assert(found.results.some(row => row.id === stored.id && row.content === content), JSON.stringify(found));
+  const first = await connect();
+  let storedId;
+  try {
+    assert.equal(first.getServerVersion()?.version, version);
+    const list = await first.listTools();
+    assert(list.tools.some(tool => tool.name === 'search_memory'));
+    const stats = z.object({ embeddings: z.object({ status: z.literal('ok'), vector_search: z.literal('enabled') }) });
+    stats.parse(await call(first, 'memory_stats', { namespace: 'package-smoke' }));
+    const stored = await call(first, 'store_memory', { content, namespace: 'package-smoke', source: 'user' });
+    storedId = z.object({ id: z.string().min(1) }).parse(stored).id;
+  } finally { await first.close(); }
+  const second = await connect();
+  try {
+    const found = await call(second, 'search_memory', { query: 'preferred delivery color', namespace: 'package-smoke' });
+    const parsed = z.object({ results: z.array(z.object({ id: z.string(), content: z.string() })) }).parse(found);
+    assert(parsed.results.some(row => row.id === storedId && row.content === content), JSON.stringify(found));
+  } finally { await second.close(); }
   const digest = createHash('sha256').update(readFileSync(tarball)).digest('hex');
   process.stdout.write(`npm archive ${filename} sha256 ${digest}: install, MCP start, store and recall after restart passed\n`);
 } finally {
-  await client?.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 }

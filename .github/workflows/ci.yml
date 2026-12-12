@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [18, 20, 22]
+        # Match the package engines floor; Node 18 is unsupported.
+        node-version: [20, 22]
 
     steps:
       - uses: actions/checkout@v4
@@ -40,10 +41,7 @@ jobs:
       - name: Generic product gate (no-personal-defaults:portable)
         run: npm run no-personal-defaults:portable
 
-      # Lint output is Node-version independent, and ESLint 10 does not
-      # support Node 18 (its stylish formatter needs util.styleText, so it
-      # crashes the moment there is any output to print). Run once, on the
-      # newest matrix entry.
+      # Type check once, on the newest matrix entry.
       - name: Type check
         if: matrix.node-version == 22
         run: npm run lint
@@ -62,7 +60,7 @@ jobs:
       # sprint1 Q6: only run coverage on the latest Node — instrumentation
       # adds overhead and varies between v8 versions. Other matrix entries
       # run plain tests for compatibility checking.
-      - name: Run tests (Node 18, 20)
+      - name: Run tests (Node 20)
         if: matrix.node-version != 22
         run: npm test
 
