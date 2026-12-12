@@ -97,6 +97,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:package": "node scripts/smoke-npm-package.mjs",
     "test:perf": "vitest run -c vitest.perf.config.ts",
     "lint": "eslint src/ bin/ scripts/ && tsc --noEmit && tsc -p tsconfig.scripts.json",
     "no-personal-defaults:portable": "node scripts/no-personal-defaults.mjs portable",
