@@ -31,6 +31,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Plan v4.1 §0.G: no release without a green no-personal-defaults:full. The maintainer's forbidden-token list
+      # comes from the NEUROMCP_FORBIDDEN_TOKENS secret (one token per line) and is written OUTSIDE the checkout.
+      # A missing or empty secret makes the gate exit 2: the release fails, it is never skipped.
+      - name: Generic product gate (no-personal-defaults:full, required)
+        env:
+          NEUROMCP_FORBIDDEN_TOKENS: ${{ secrets.NEUROMCP_FORBIDDEN_TOKENS }}
+        run: |
+          umask 077
+          list="$RUNNER_TEMP/neuromcp-forbidden-tokens.txt"
+          printf '%s\n' "$NEUROMCP_FORBIDDEN_TOKENS" > "$list"
+          NEUROMCP_FORBIDDEN_TOKENS_FILE="$list" npm run no-personal-defaults:full
+          rm -f "$list"
+
       - name: Resolve version
         id: version
         env:

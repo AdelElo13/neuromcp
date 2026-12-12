@@ -1,0 +1,22 @@
+[
+  {
+    "page": "projects/acme-api.md",
+    "kind": "decision-at-end",
+    "text": "Decision: webhook retries move to the scheduler because cron drifted."
+  },
+  {
+    "page": "projects/acme-api.md",
+    "kind": "correction",
+    "text": "Correction: the request timeout is 30 s, not 60 s as stated earlier."
+  },
+  {
+    "page": "projects/acme-api.md",
+    "kind": "quoted",
+    "text": "Quoted: the user wrote \"never delete the nightly backup\"."
+  },
+  {
+    "page": "projects/acme-api.md",
+    "kind": "negative",
+    "text": "Not adopted: Redis was rejected for the cache layer."
+  }
+]

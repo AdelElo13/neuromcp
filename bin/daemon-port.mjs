@@ -5,7 +5,7 @@
  * On a standard `enable-daemon` install the port lives in the launchd
  * plist's EnvironmentVariables, NOT in the user's interactive shell. Tools
  * that only read the env probed the default 3200 and treated a healthy
- * daemon on 33200 as absent — a false diagnosis in the doctor, and a
+ * daemon on a custom port as absent — a false diagnosis in the doctor, and a
  * functional 55s hang in neuromcp-connect (Claude Desktop launches it
  * without a login environment).
  *

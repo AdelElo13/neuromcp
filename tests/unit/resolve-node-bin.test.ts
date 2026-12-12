@@ -58,7 +58,7 @@ describe('resolveStableNodeBin', () => {
   });
 
   it('leaves a non-Cellar node path unchanged (nvm, system, asdf, …)', () => {
-    const execPath = '/Users/a/.nvm/versions/node/v22.3.0/bin/node';
+    const execPath = '/Users/user/.nvm/versions/node/v22.3.0/bin/node';
     expect(resolveStableNodeBin(execPath, { isExecutable: yes })).toBe(execPath);
   });
 

@@ -25,6 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Plan v4.1 §0.G: every CI run, forks included, needs no secret. The full gate (maintainer token list) runs
+      # before every release in npm-publish.yml and mcp-registry-publish.yml.
+      - name: Generic product gate (no-personal-defaults:portable)
+        run: npm run no-personal-defaults:portable
+
       # Lint output is Node-version independent, and ESLint 10 does not
       # support Node 18 (its stylish formatter needs util.styleText, so it
       # crashes the moment there is any output to print). Run once, on the

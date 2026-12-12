@@ -10,7 +10,7 @@
  *
  * Usage:
  *   npx neuromcp-enable-daemon                # install on default port 3200
- *   npx neuromcp-enable-daemon --port 33200   # custom port
+ *   npx neuromcp-enable-daemon --port 43210   # custom port
  *   npx neuromcp-enable-daemon --dry-run      # preview, no side effects
  *   npx neuromcp-enable-daemon --uninstall    # remove launchd agent
  *

@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { recallAtK as sharedRecallAtK } from './metrics.js';
 /**
  * LongMemEval benchmark runner for neuromcp.
  *
@@ -62,10 +63,7 @@ interface TypeMetrics {
 // ─── Helpers ───────────────────────────────────────────────────────
 
 function recallAtK(answerSessionIds: readonly string[], returnedSessionIds: readonly string[], k: number): number {
-  if (answerSessionIds.length === 0) return 1.0;
-  const topK = returnedSessionIds.slice(0, k);
-  const found = answerSessionIds.filter((id) => topK.includes(id)).length;
-  return found / answerSessionIds.length;
+  return sharedRecallAtK(returnedSessionIds, new Set(answerSessionIds), k);
 }
 
 function avg(values: readonly number[]): number {

@@ -281,7 +281,7 @@ describe('v0.26 search/store correctness', () => {
     it('dedups against the ADAPTED content hash so a re-transfer is skipped', async () => {
       const src = await storeMemory(
         {
-          content: 'config lives at /Users/adel/projects/app/config.json on the dev box',
+          content: 'config lives at /Users/jane/projects/app/config.json on the dev box',
           namespace: 'src2',
           category: 'config',
         },

@@ -13,7 +13,8 @@ describe('consolidate-sessions.py v0.26 reliability fixes', () => {
       expect(source).toContain('EVIDENCE RULES');
       // wiki page is de-dup context only — the core generator/auditor asymmetry fix
       expect(source).toMatch(/CURRENT WIKI PAGE[\s\S]*de-duplication ONLY/);
-      expect(source).toContain('WRITE LESS');
+      expect(source).toContain('PROJECT PAGE COMPLETENESS: cover ALL substantive work');
+      expect(source).toContain('Never turn a rejection into adoption');
     });
 
     it('the auditor is told the date/section header is a label, not a claim', () => {
@@ -22,18 +23,20 @@ describe('consolidate-sessions.py v0.26 reliability fixes', () => {
   });
 
   describe('terminal state (no infinite 4h retry)', () => {
-    it('exhausted batches return the batch (so the ledger advances) instead of an empty list', () => {
-      // The exhaustion path must hand the batch back as terminal/processed.
-      expect(source).toMatch(/return False, list\(batch\)/);
+    it('exhausted windows return terminal (so the ledger advances to needs_reprocess) instead of pending', () => {
+      // The exhaustion path must report the window as terminal (0.1c: (written=False, terminal=True)).
+      expect(source).toMatch(/print\(f"    Final rejection: \{bounded\(last_reason, 200\)\}"\)\n    return False, True/);
       expect(source).toMatch(/terminal; ledger advanced/);
     });
 
-    it('main advances the ledger for terminal sessions regardless of success', () => {
+    it('main advances the ledger for terminal sessions, but an exhausted group is never processed', () => {
       // Since 2026-10-15 a session can belong to several project groups; it is
       // terminal once every group reported it terminal (written, skipped or
-      // exhausted) — still regardless of success.
+      // exhausted). Since 0.1b an exhausted group makes the session
+      // needs_reprocess instead of processed (behaviour: consolidation-crash-safety.test.ts).
       expect(source).toMatch(/done_by_project\[project\] = list\(done\)/);
-      expect(source).toMatch(/complete = ledger_ready\(all_groups, done_by_project, partial\)/);
+      // R7-3 C: an incomplete (given-up) session is never processed either
+      expect(source).toMatch(/complete = \[s for s in ledger_ready\(all_groups, done_by_project, partial\) if s not in exhausted and s not in incomplete\]/);
       expect(source).toMatch(/ledger\.update\(s\.name for s in complete\)/);
     });
   });
@@ -45,8 +48,8 @@ describe('consolidate-sessions.py v0.26 reliability fixes', () => {
         const toolcall = join(dir, 'toolcall.md');
         writeFileSync(
           toolcall,
-          '- 2026-06-14T00:10:54.232Z | 8110 tool calls | last: Read | cwd: /Users/a\n' +
-            '- 2026-06-14T00:13:11.247Z | 8115 tool calls | last: Edit | cwd: /Users/a/projects/neuromcp\n',
+          '- 2026-06-14T00:10:54.232Z | 8110 tool calls | last: Read | cwd: /Users/user\n' +
+            '- 2026-06-14T00:13:11.247Z | 8115 tool calls | last: Edit | cwd: /Users/user/projects/neuromcp\n',
         );
         const prose = join(dir, 'prose.md');
         writeFileSync(prose, '## Session\n[USER]: please fix the deploy bug\nWe changed the rollback logic.\n');

@@ -16,7 +16,7 @@ import { createServer as createMcpServer } from '../../src/server.js';
  *
  * Regression context: on cold boot the daemon took ~110s to load its module
  * graph and initialize (better-sqlite3, embeddings probe, …) BEFORE binding
- * port 33200. Every MCP client that connected in that window got
+ * port 43210. Every MCP client that connected in that window got
  * ECONNREFUSED and showed "Could not attach to MCP server neuromcp"
  * (Claude Code connects over plain HTTP with no wait/retry wrapper).
  *

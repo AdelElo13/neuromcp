@@ -49,7 +49,15 @@ export function registerCoreTools(server: McpServer, deps: ServerDeps): void {
     if (!args.episode_id && process.env.NEUROMCP_DISABLE_AMBIENT_EPISODE !== '1') {
       try {
         const namespace = args.namespace ?? config.defaultNamespace;
-        const activeId = activeEpisodeForNamespace(namespace);
+        // The marker is per user, episodes are per database: a marker naming an episode that is not in THIS database
+        // (another database, a stale marker) is ignored, never referenced (phase 0.1 T1: FOREIGN KEY failure).
+        const marked = activeEpisodeForNamespace(namespace);
+        const activeId = marked !== null
+          && db.prepare('SELECT 1 FROM episodes WHERE id = ? AND namespace = ?').get(marked, namespace) !== undefined
+          ? marked : null;
+        if (marked !== null && activeId === null) {
+          logger.warn('store', 'active-episode marker names an episode outside this database; using the ambient episode', { episode_id: marked });
+        }
         const resolvedId = activeId ?? ensureAmbientEpisode(db, namespace);
         effectiveArgs = { ...args, episode_id: resolvedId };
       } catch (err) {

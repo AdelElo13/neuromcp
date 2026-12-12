@@ -14,8 +14,8 @@ describe('memoryTimeline', () => {
   });
 
   it('finds memories matching query', () => {
-    insertTestMemory(ctx, { content: 'GoAmanah uses Next.js 16 for the frontend' });
-    insertTestMemory(ctx, { content: 'DakDeel uses React for matching' });
+    insertTestMemory(ctx, { content: 'Acmeshop uses Next.js 16 for the frontend' });
+    insertTestMemory(ctx, { content: 'RoofPlan uses React for matching' });
 
     // Add to FTS
     const rows = ctx.db.prepare('SELECT id, rowid, content, category FROM memories').all() as Array<{ id: string; rowid: number; content: string; category: string }>;
@@ -25,7 +25,7 @@ describe('memoryTimeline', () => {
       } catch { /* skip if exists */ }
     }
 
-    const result = memoryTimeline(ctx.db, { query: 'GoAmanah' }, 'default');
+    const result = memoryTimeline(ctx.db, { query: 'Acmeshop' }, 'default');
     expect(result.entries.length).toBeGreaterThan(0);
   });
 

@@ -20,7 +20,7 @@ describe('episodes', () => {
     // Add memories to the episode
     ctx.db.prepare('UPDATE memories SET episode_id = ? WHERE id = ?').run(
       ep.id,
-      insertTestMemory(ctx, { content: 'Deployed agentproofs-io with dark theme' }),
+      insertTestMemory(ctx, { content: 'Deployed acme-web with dark theme' }),
     );
 
     const result = endEpisode(ctx.db, { episode_id: ep.id });

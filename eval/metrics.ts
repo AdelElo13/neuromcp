@@ -12,15 +12,15 @@
 
 /** Hit@k: 1 if at least one gold id is in the top k, else 0. */
 export function hitAtK(rankedIds: readonly string[], gold: ReadonlySet<string>, k: number): number {
-  if (gold.size === 0) return 0;
+  if (gold.size === 0) throw new Error('Unmeasured retrieval: empty gold set');
   return rankedIds.slice(0, k).some((id) => gold.has(id)) ? 1 : 0;
 }
 
 /** Recall@k: fraction of the gold set retrieved within the top k. */
 export function recallAtK(rankedIds: readonly string[], gold: ReadonlySet<string>, k: number): number {
-  if (gold.size === 0) return 0;
+  if (gold.size === 0) throw new Error('Unmeasured retrieval: empty gold set');
   let found = 0;
-  for (const id of rankedIds.slice(0, k)) {
+  for (const id of new Set(rankedIds.slice(0, k))) {
     if (gold.has(id)) found++;
   }
   return found / gold.size;
@@ -28,9 +28,10 @@ export function recallAtK(rankedIds: readonly string[], gold: ReadonlySet<string
 
 /** Precision@k: fraction of the top k that are gold (k is the denominator). */
 export function precisionAtK(rankedIds: readonly string[], gold: ReadonlySet<string>, k: number): number {
+  if (gold.size === 0) throw new Error('Unmeasured retrieval: empty gold set');
   if (k <= 0) return 0;
   let found = 0;
-  for (const id of rankedIds.slice(0, k)) {
+  for (const id of new Set(rankedIds.slice(0, k))) {
     if (gold.has(id)) found++;
   }
   return found / k;
@@ -38,6 +39,7 @@ export function precisionAtK(rankedIds: readonly string[], gold: ReadonlySet<str
 
 /** Reciprocal rank of the first gold hit (0 if none in the list). */
 export function reciprocalRank(rankedIds: readonly string[], gold: ReadonlySet<string>): number {
+  if (gold.size === 0) throw new Error('Unmeasured retrieval: empty gold set');
   for (let i = 0; i < rankedIds.length; i++) {
     if (gold.has(rankedIds[i]!)) return 1 / (i + 1);
   }
@@ -50,11 +52,14 @@ export function reciprocalRank(rankedIds: readonly string[], gold: ReadonlySet<s
  * result is normalized to [0, 1].
  */
 export function ndcgAtK(rankedIds: readonly string[], gold: ReadonlySet<string>, k: number): number {
-  if (gold.size === 0) return 0;
+  if (gold.size === 0) throw new Error('Unmeasured retrieval: empty gold set');
   let dcg = 0;
   const top = rankedIds.slice(0, k);
+  const seen = new Set<string>();
   for (let i = 0; i < top.length; i++) {
-    if (gold.has(top[i]!)) dcg += 1 / Math.log2(i + 2);
+    const id = top[i]!;
+    if (gold.has(id) && !seen.has(id)) dcg += 1 / Math.log2(i + 2);
+    seen.add(id);
   }
   const idealHits = Math.min(gold.size, k);
   let idcg = 0;

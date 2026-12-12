@@ -20,7 +20,7 @@ import { deriveHealthUrl, parseConnectArgs, waitForDaemon } from '../../bin/neur
 
 describe('deriveHealthUrl', () => {
   it('maps the /mcp endpoint to /health on the same origin', () => {
-    expect(deriveHealthUrl('http://127.0.0.1:33200/mcp')).toBe('http://127.0.0.1:33200/health');
+    expect(deriveHealthUrl('http://127.0.0.1:43210/mcp')).toBe('http://127.0.0.1:43210/health');
   });
 
   it('preserves non-default host and port', () => {
@@ -46,33 +46,33 @@ describe('parseConnectArgs', () => {
     // functional here — Claude Desktop launches connect without a login
     // env, so it polled 3200 for 55s while the launchd daemon it
     // kickstarts listens on the plist port.
-    expect(parseConnectArgs([], {}, () => 33200)).toEqual({ mcpUrl: 'http://127.0.0.1:33200/mcp' });
+    expect(parseConnectArgs([], {}, () => 43210)).toEqual({ mcpUrl: 'http://127.0.0.1:43210/mcp' });
   });
 
   it('an explicit env port overrides the plist', () => {
-    expect(parseConnectArgs([], { NEUROMCP_DAEMON_PORT: '4000' }, () => 33200)).toEqual({
+    expect(parseConnectArgs([], { NEUROMCP_DAEMON_PORT: '4000' }, () => 43210)).toEqual({
       mcpUrl: 'http://127.0.0.1:4000/mcp',
     });
   });
 
   it('an INVALID env port still throws — connect keeps its strict contract, no silent plist rescue', () => {
-    expect(() => parseConnectArgs([], { NEUROMCP_DAEMON_PORT: 'abc' }, () => 33200)).toThrow(/invalid NEUROMCP_DAEMON_PORT/);
+    expect(() => parseConnectArgs([], { NEUROMCP_DAEMON_PORT: 'abc' }, () => 43210)).toThrow(/invalid NEUROMCP_DAEMON_PORT/);
   });
 
   it('honours NEUROMCP_DAEMON_PORT and NEUROMCP_DAEMON_HOST from the environment', () => {
     expect(
-      parseConnectArgs([], { NEUROMCP_DAEMON_PORT: '33200', NEUROMCP_DAEMON_HOST: '127.0.0.1' }),
-    ).toEqual({ mcpUrl: 'http://127.0.0.1:33200/mcp' });
+      parseConnectArgs([], { NEUROMCP_DAEMON_PORT: '43210', NEUROMCP_DAEMON_HOST: '127.0.0.1' }),
+    ).toEqual({ mcpUrl: 'http://127.0.0.1:43210/mcp' });
   });
 
   it('prefers an explicit URL argument over the environment', () => {
     expect(
-      parseConnectArgs(['http://127.0.0.1:9999/mcp'], { NEUROMCP_DAEMON_PORT: '33200' }),
+      parseConnectArgs(['http://127.0.0.1:9999/mcp'], { NEUROMCP_DAEMON_PORT: '43210' }),
     ).toEqual({ mcpUrl: 'http://127.0.0.1:9999/mcp' });
   });
 
   it('rejects an invalid URL argument', () => {
-    expect(() => parseConnectArgs(['33200'], {})).toThrow(/invalid/i);
+    expect(() => parseConnectArgs(['43210'], {})).toThrow(/invalid/i);
   });
 
   it('rejects a non-numeric NEUROMCP_DAEMON_PORT', () => {

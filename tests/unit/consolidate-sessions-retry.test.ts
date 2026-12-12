@@ -8,8 +8,8 @@ const SCRIPT_PATH = join(HERE, '..', '..', 'scripts', 'consolidate-sessions.py')
 const SCRIPT = readFileSync(SCRIPT_PATH, 'utf-8');
 
 // NOTE: These are structural assertions, not behavioural ones. A full retry
-// behaviour test would need an integration harness with a fake `claude` shim
-// (tracked in FOUND-DURING-FIX.md as a follow-up). These tests ensure the
+// behaviour is covered by consolidation-crash-safety.test.ts with a fake Claude shim.
+// These tests ensure the
 // retry primitives are present so a future refactor cannot silently drop them.
 describe('consolidate-sessions.py — audit retry loop', () => {
   it('defines a bounded MAX_AUDIT_ATTEMPTS constant', () => {
@@ -32,10 +32,11 @@ describe('consolidate-sessions.py — audit retry loop', () => {
     expect(retry![1], 'RETRY_MODEL must differ from AUDIT_MODEL').not.toBe(audit![1]);
   });
 
-  it('wraps summary+audit in a for-loop bounded by MAX_AUDIT_ATTEMPTS', () => {
+  it('bounds fresh generation retries and limits obligation followups to one attempt', () => {
     // The loop is the actual retry primitive — without it, the constants
     // above are dead variables.
-    expect(SCRIPT).toMatch(/for\s+attempt\s+in\s+range\(MAX_AUDIT_ATTEMPTS\s*\+\s*1\)/);
+    expect(SCRIPT).toMatch(/attempt_limit\s*=\s*1\s+if\s+followup\s+and\s+followup\["obligations"\]\s+else\s+MAX_AUDIT_ATTEMPTS\s*\+\s*1/);
+    expect(SCRIPT).toMatch(/for\s+attempt\s+in\s+range\(attempt_limit\)/);
   });
 
   it('routes exhausted batches to a dedicated review-queue subfolder', () => {

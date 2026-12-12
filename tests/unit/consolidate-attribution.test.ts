@@ -23,7 +23,7 @@ spec = importlib.util.spec_from_file_location("cs", ${JSON.stringify(SCRIPT)})
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 ${body}
 `;
-  const r = spawnSync('python3', ['-c', code], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const r = spawnSync('python3', ['-c', code], { encoding: 'utf8', env: { ...process.env, HOME: home, NEUROMCP_REMAINDER_PAGE: '0' } });
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(r.stdout.trim().split("\n").at(-1) as string);
 }
@@ -36,7 +36,7 @@ describe('consolidate-sessions.py — project attribution', () => {
   it('detect_projects: explicit Projects line wins, may name several projects', () => {
     const home = mkdtempSync(join(tmpdir(), 'nmcp-attr-'));
     try {
-      const out = py(home, `print(json.dumps(m.detect_projects("---\\ndirectory: ${home}/projects/coffeeshopmakelaar\\n---\\nProjects: mac-control-mcp, neuromcp\\nFiles modified:\\n- ${home}/projects/neuromcp/a.ts\\n")))`);
+      const out = py(home, `print(json.dumps(m.detect_projects("---\\ndirectory: ${home}/projects/acme-shop\\n---\\nProjects: mac-control-mcp, neuromcp\\nFiles modified:\\n- ${home}/projects/neuromcp/a.ts\\n")))`);
       expect(out).toEqual(['mac-control-mcp', 'neuromcp']);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
@@ -44,13 +44,16 @@ describe('consolidate-sessions.py — project attribution', () => {
   it('detect_projects (legacy log): ignores paths in the recycled wiki-activity tail', () => {
     const home = mkdtempSync(join(tmpdir(), 'nmcp-attr-'));
     try {
-      const tail = `\\n--- Recent Wiki Activity ---\\n${`${home}/projects/neuromcp/x.ts `.repeat(30)}\\n`;
+      const excerpt = `## [2026-10-14] consolidation | auto\\n- ${`${home}/projects/neuromcp/x.ts `.repeat(4)}`;
+      const tail = `\\n--- Recent Wiki Activity ---\\n${excerpt}\\n`;   // the hook copies the end of wiki/log.md verbatim (0.1d)
+      mkdirSync(join(home, '.neuromcp', 'wiki'), { recursive: true });
+      writeFileSync(join(home, '.neuromcp', 'wiki', 'log.md'), `# Log\n${excerpt.replace(/\\n/g, '\n')}\n`);
       const out = py(home, `print(json.dumps([
-        m.detect_projects("---\\ndirectory: ${home}/projects/coffeeshopmakelaar\\n---\\nUser messages: - fix\\n${tail}"),
+        m.detect_projects("---\\ndirectory: ${home}/projects/acme-shop\\n---\\nUser messages: - fix\\n${tail}"),
         m.detect_projects("---\\ndirectory: ${home}/Documents/x\\n---\\nUser messages: - fix\\n${tail}"),
-        m.detect_projects("---\\ndirectory: ${home}/Documents/x\\n---\\nFiles modified: - ${home}/projects/refmatch/a.py\\n${tail}"),
+        m.detect_projects("---\\ndirectory: ${home}/Documents/x\\n---\\nFiles modified: - ${home}/projects/acme-web/a.py\\n${tail}"),
       ]))`);
-      expect(out).toEqual([['coffeeshopmakelaar'], ['home'], ['refmatch']]);
+      expect(out).toEqual([['acme-shop'], ['home'], ['acme-web']]);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
@@ -117,14 +120,20 @@ print(json.dumps({"groups": {k: [x.name for x in v] for k, v in sorted(g.items()
 import subprocess, datetime
 real = subprocess.run
 prompts, audits = [], []
+import re
 def fake(args, *a, **k):
     if args and args[0] == "claude":
         prompts.append(args[-1])
-        return subprocess.CompletedProcess(args, 0, "\\x60\\x60\\x60markdown\\n## [x]\\n- Released v0.10.2.\\n\\x60\\x60\\x60\\n", "")
+        ref = re.search(r"^(F\\d+) git: .*notarized", args[-1], re.M).group(1)   # B4: the line cites its git fragment
+        return subprocess.CompletedProcess(args, 0, "\\x60\\x60\\x60markdown\\n## [2026-10-14]\\n- Released v0.10.2. {" + ref + "}\\n\\x60\\x60\\x60\\n", "")
     return real(args, *a, **k)
 m.subprocess.run = fake
-m.audit_summary = lambda summary, batch, extra_sources="": (audits.append(extra_sources), (True, "ok"))[1]
-m.extract_facts = lambda *a, **k: []
+def audit(items, frags, named, window_frags=None, exclusions=None, followup=None, project=None):
+    audits.append("\\n".join(f["text"] for f in frags))
+    return [{"id": it["n"], "supported": True, "speaker_ok": True, "atomic": True, "duplicate_of": None,
+             "status_claim": "none", "form": "claim", "reason": "ok"} for it in items], "ok", {"complete": True, "omitted": []}
+m.audit_items = audit
+m.extract_facts = lambda *a, **k: ([], {"parse": "ok", "returned": 0, "skipped": []})
 ok, done = m.consolidate_batch("mac-control-mcp", [pathlib.Path(${JSON.stringify(s)})], 1, 1)
 page = (m.WIKI_DIR / "projects" / "mac-control-mcp.md").read_text()
 print(json.dumps({"ok": ok, "prompt": prompts[0], "audit": audits[0], "page": page, "today": datetime.date.today().isoformat()}))`);
@@ -165,7 +174,13 @@ print(json.dumps(sorted(m.load_ledger())))`);
 import sys
 calls = []
 def fake(project, sessions, **k):
-    calls.append(project); return (True, list(sessions))
+    # 0.1c: a session is done only with journal proof that every byte was covered — write that proof.
+    calls.append(project)
+    for s in sessions:
+        cs = m.whole_chunks(s, s.read_bytes()); target = m._target_rel(m.target_page(project))
+        m.write_commit(m.journal_key([c.ref() for c in cs], target), {"project": project, "target": target,
+            "sessions": [[s.name, cs[0].source]], "outcome": "written", "chunks": [c.ref() for c in cs]})
+    return (True, list(sessions))
 m.consolidate_project = fake
 m.trigger_wiki_index = lambda: None
 states = []
@@ -177,4 +192,60 @@ print(json.dumps({"calls": calls, "states": states}))`);
       expect(out.states[1]).toEqual({ processed: ['2026-10-14-000001.md'], partial: [] });   // runner's pending count stays correct
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
+
+  it('detect_projects (legacy log): configured project dirs outside ~/projects, longest prefix wins', () => {
+    const home = mkdtempSync(join(tmpdir(), 'nmcp-attr-'));
+    try {
+      mkdirSync(join(home, '.neuromcp'), { recursive: true });
+      writeFileSync(join(home, '.neuromcp', 'project-dirs.json'), JSON.stringify({
+        'acme-web': ['~/work/acme/duo', '~/work/acme/macos'],
+        'acme-docs': ['~/work/acme/duo/docs'],
+      }));
+      const root = `${home}/work/acme`;
+      const out = py(home, `print(json.dumps([
+        m.detect_projects("---\\ndirectory: ${root}/macos\\n---\\nUser messages: - test\\n"),
+        m.detect_projects("---\\ndirectory: ${root}\\n---\\nFiles modified:\\n- ${root}/duo/web.mjs\\n- ${root}/duo/gemini.mjs\\n"),
+        m.detect_projects("---\\ndirectory: ${root}\\n---\\nFiles modified:\\n- ${root}/duo/docs/a.md\\n"),
+        m.detect_projects("---\\ndirectory: ${root}\\n---\\nFiles modified:\\n- ${home}/Downloads/pikachu.3mf\\n- ${root}/duo-old/x\\n"),
+      ]))`);
+      expect(out).toEqual([['acme-web'], ['acme-web'], ['acme-docs'], ['home']]);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it('a missing or malformed project-dirs.json changes nothing', () => {
+    const home = mkdtempSync(join(tmpdir(), 'nmcp-attr-'));
+    try {
+      mkdirSync(join(home, '.neuromcp'), { recursive: true });
+      writeFileSync(join(home, '.neuromcp', 'project-dirs.json'), '{not json');
+      const out = py(home, `print(json.dumps(m.detect_projects("---\\ndirectory: ${home}/projects/acme-web\\n---\\n")))`);
+      expect(out).toEqual(['acme-web']);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it('project-dirs: every occurrence is checked, ":" is a boundary, no left-glued match, footgun prefixes ignored', () => {
+    const home = mkdtempSync(join(tmpdir(), 'nmcp-attr-'));
+    try {
+      mkdirSync(join(home, '.neuromcp'), { recursive: true });
+      writeFileSync(join(home, '.neuromcp', 'project-dirs.json'), JSON.stringify({
+        'acme-web': [' ~/work/acme/duo '],
+        'grab-all': ['~', '/', '~/'],
+      }));
+      const root = `${home}/work/acme`;
+      const out = py(home, `
+d = m.load_project_dirs()
+print(json.dumps([
+  sorted({n for n, _ in d}),
+  m.configured_projects_in("ls ${root}/duo-old && cd ${root}/duo/x", d),
+  m.configured_projects_in("${root}/duo:12: error", d),
+  m.configured_projects_in("/mnt${root}/duo/x", d),
+  m.detect_projects("---\\ndirectory: ${home}/projects/acme-web\\n---\\n"),
+]))`);
+      expect(out[0]).toEqual(['acme-web']);
+      expect(out[1]).toEqual(['acme-web']);
+      expect(out[2]).toEqual(['acme-web']);
+      expect(out[3]).toEqual([]);
+      expect(out[4]).toEqual(['acme-web']);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
 });
+

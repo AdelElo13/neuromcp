@@ -1,6 +1,6 @@
 [
   {
-    "fixture": "/Users/a/projects/neuromcp/eval/fixtures/basic-recall.json",
+    "fixture": "fixtures/basic-recall.json",
     "recall5": 1,
     "recall10": 1,
     "mrr": 1,
@@ -8,7 +8,7 @@
     "searchP95Ms": 2.1159590000000037
   },
   {
-    "fixture": "/Users/a/projects/neuromcp/eval/fixtures/cross-namespace.json",
+    "fixture": "fixtures/cross-namespace.json",
     "recall5": 1,
     "recall10": 1,
     "mrr": 1,
@@ -16,11 +16,26 @@
     "searchP95Ms": 4.084499999999991
   },
   {
-    "fixture": "/Users/a/projects/neuromcp/eval/fixtures/governance.json",
+    "fixture": "fixtures/governance.json",
     "recall5": 1,
     "recall10": 1,
     "mrr": 1,
     "hitRate": 1,
     "searchP95Ms": 1.1860419999999863
+  },
+  {
+    "fixture": "fixtures/verbatim-recall.json",
+    "recall5": 0.95,
+    "recall10": 1,
+    "mrr": 0.8988095238095237,
+    "hitRate": 1,
+    "searchP95Ms": 3.9772080000000187,
+    "provenance": {
+      "revision": "890181d2a60b8ca0de7d0e4d6e42432ca7c0e577",
+      "fixtureSha256": "ae942f267094f6a4f504b98a4bd1f52e4269363354a88e3aec54387fd5cf5409",
+      "embedder": "FakeEmbedder",
+      "runs": 30,
+      "node": "v22.23.3"
+    }
   }
 ]

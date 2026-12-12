@@ -143,6 +143,12 @@ export function resolveMinSimilarity(
   return explicit ?? config.minSimilarity ?? defaultMinSimilarity(embedderName);
 }
 
+// A question about a recorded decision is not merely about its topic.
+const CURRENT_DECISION = /\b(?:current|currently|now|momenteel|huidige?|nu)\b/iu;
+const APPROVAL_DECISION = /\b(?:approv(?:e|ed|al)|authori[sz](?:e|ed|ation)|confirm(?:ed|ation)|goedgekeurd|goedkeuring|bevestigd)\b/iu;
+const AFFIRMATIVE_DECISION = /^(?:i (?:have )?(?:approve[ds]?|authori[sz]e[ds]?|confirm(?:ed)?)|ik (?:bevestig|keur))\s/iu;
+const EXPLICIT_REVISION = /(?:^(?:correction|correctie)\b|\b(?:supersedes?|superseded|replac(?:es|ing) the prior|vervangt de vorige)\b)/iu;
+
 /** Only the top result of a search counts as a "use" for access_count. */
 const ACCESS_BUMP_TOP_N = 1;
 
@@ -583,12 +589,18 @@ export async function searchMemoryDetailed(
   // candidate that RRF ranked outside the top `limit` — truncating to
   // `limit` here first would make the reranker a no-op (it could only
   // reorder within the top-`limit`, never pull #11 into the top-10).
-  const pool = reranker !== null ? Math.max(limit, config.rerankPool) : limit;
+  const currentDecision = currentOnly && CURRENT_DECISION.test(input.query);
+  const approvalDecision = APPROVAL_DECISION.test(input.query);
+  const decisionSearch = hybrid && (currentDecision || approvalDecision);
+  const pool = reranker !== null
+    ? Math.max(limit, config.rerankPool)
+    : decisionSearch ? candidateK : limit;
   const nsFilter = namespaceFilter(input.namespace, config.defaultNamespace);
   const results: MemoryWithScore[] = [];
+  let eligibleCount = 0;
 
   for (const candidate of scored) {
-    if (results.length >= pool) break;
+    if (eligibleCount >= pool) break;
 
     const memory = db
       .prepare('SELECT * FROM memories WHERE id = ?')
@@ -676,7 +688,20 @@ export async function searchMemoryDetailed(
     }
     const importanceWeight = config.importanceWeight;
     const adaptiveMultiplier = 1 - importanceWeight + importanceWeight * adjustedImportance;
-    const finalScore = candidate.score * adaptiveMultiplier;
+    // Rank first-hand decisions ahead of proposals only for explicit intent.
+    // Do not change validity, trust, namespace or basic relevance eligibility.
+    const firstHand = decisionSearch && memory.source === 'user' && memory.source_trust === 'high'
+      && ((cosines.get(memory.id) ?? -1) >= 0.45 || (ftsCoverage.get(memory.id) ?? 0) > MIN_KEYWORD_COVERAGE);
+    const correction = firstHand && currentDecision && EXPLICIT_REVISION.test(memory.content);
+    // When the question asks what applies now, a bare earlier approval
+    // must not get the same boost as an explicit revision.
+    const approval = firstHand && !currentDecision && approvalDecision && AFFIRMATIVE_DECISION.test(memory.content);
+    const decisionBoost = correction || approval;
+    eligibleCount++;
+    // Look past the normal window only for decision evidence; widening the
+    // scan must not otherwise change the set of baseline candidates.
+    if (reranker === null && eligibleCount > limit && !decisionBoost) continue;
+    const finalScore = candidate.score * adaptiveMultiplier * (decisionBoost ? 1.35 : 1);
 
     results.push({ ...memory, similarity_score: finalScore });
   }
@@ -691,7 +716,7 @@ export async function searchMemoryDetailed(
   // MMR's relevance ratio stays positive) WITHOUT touching similarity_score,
   // then order by it. Best-effort: any reranker failure falls back to the
   // RRF order, consistent with every other boost stage.
-  let ranked: MemoryWithScore[] = results;
+  let ranked: MemoryWithScore[] = decisionSearch && reranker === null ? results.slice(0, limit) : results;
   let mmrScoreOf: (m: MemoryWithScore) => number = (m) => m.similarity_score;
   if (reranker !== null && results.length > 1) {
     try {

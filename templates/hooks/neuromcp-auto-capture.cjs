@@ -391,7 +391,7 @@ function getAssistantText(entry) {
 // ─── Memory Writer (HTTP-first, raw SQL fallback) ──────────────────
 
 // Read the SAME port the daemon binds. The daemon uses NEUROMCP_DAEMON_PORT
-// (e.g. the launchd plist sets 33200); accept it AND the legacy
+// (e.g. the launchd plist sets a custom port); accept it AND the legacy
 // NEUROMCP_HTTP_PORT so the capture pipeline does not silently target the
 // wrong port when the daemon runs on a non-default port.
 const NEUROMCP_PORT = process.env.NEUROMCP_DAEMON_PORT || process.env.NEUROMCP_HTTP_PORT || 3200;

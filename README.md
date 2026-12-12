@@ -545,6 +545,7 @@ npx neuromcp-enable-consolidation
 **What it installs:**
 - `~/.neuromcp/scripts/consolidate-sessions.py` — the worker
 - `~/.neuromcp/scripts/run-consolidation.sh` — threshold-guarded runner
+- `~/.neuromcp/scripts/reprocess-exhausted.py` — re-audits exhausted batches (manual)
 - **macOS**: a launchd agent that fires every 4 hours (`com.neuromcp.consolidate`)
 - **Linux**: prints a cron snippet to add manually
 
@@ -562,7 +563,19 @@ npx neuromcp-enable-consolidation
 
 **Change interval:** `npx neuromcp-enable-consolidation --interval 7200` (every 2 hours)
 
-**Hallucination guard (eval-loop).** Every consolidator output goes through a second Haiku audit before the wiki is touched. If any factual claim in the generated summary is not traceable to the raw sessions, the chunk goes to `~/.neuromcp/review-queue/` instead of the wiki. No hallucinated claims leak through.
+**Hallucination guard (eval-loop).** Every consolidator line must cite the numbered source fragments it rests on; a line without valid references is dropped. A second Haiku pass audits each line against exactly the fragments it cites (supported, speaker, single claim, duplicate of a named-project page, user-status claim); its answer is parsed strictly and an invalid answer writes nothing. Up to 30% of the lines may be removed (kept in `~/.neuromcp/review-queue/pruned/`); above that the window is retried and, after three attempts, goes to `~/.neuromcp/review-queue/exhausted/` with its source window. A batch that only failed on infrastructure (CLI outage, timeout) stays pending instead of being marked processed. The user's own words are rendered by code ("User statement (verbatim)", "The user reported: …"); only code writes a user-rule label, and only for a checked quote. Extracted facts are kept only when they pass a check against the audited text; every candidate gets a recorded outcome (accepted, duplicate or quarantined in `~/.neuromcp/review-queue/quarantine/`), and raw extractor answers are kept locally for 14 days in `~/.neuromcp/extractor-answers/` (`NEUROMCP_EXTRACTOR_ANSWER_RETENTION=0` turns that off).
+
+**Known limits (stated, not hidden).** The audits are model judgements and can be wrong. The check of extracted facts against the audited text is lexical (numbers, units, signs and words must occur; whole-line matching where user lines are involved), not a semantic verification: a fact that shares no word with any user line and reuses the audited words in a different sense can pass. How often real models follow the fragment and verdict formats, and how often candidates end in quarantine, has not been measured yet. No claim is made that this pipeline is more efficient than a single-pass summary.
+
+**Projects outside `~/projects`.** Map a wiki project to other directories in `~/.neuromcp/project-dirs.json`:
+
+```json
+{ "acme-web": ["~/work/acme/web", "~/work/acme/app"] }
+```
+
+Sessions that edit files (or run release commands) under a configured prefix are filed under that project; the longest prefix wins. Work elsewhere in the same parent directory keeps its old attribution.
+
+**Recovering exhausted batches.** `python3 ~/.neuromcp/scripts/reprocess-exhausted.py` reports, without any model call, how many exhausted batches can be re-audited and what that costs. `--pilot N` re-audits N of them into `review-queue/reprocess-pilot/` without touching the wiki; `--apply` writes only re-audited sections. Batches exhausted before 0.30.3 have no recorded sources and need `--accept-guessed-sources` (guessed provenance, listed in the section); recovered sections never create facts.
 
 **Atomic facts with temporal supersession.** After a summary is approved, it is also distilled into short standalone facts and stored as `category='fact'` rows with `valid_from=today`. When a new fact is Jaccard-similar to an existing one in the same project, Haiku decides whether NEW supersedes OLD — if yes, the old row gets `superseded_by_id` and `valid_to` set. Retrieval defaults to current facts only (`superseded_by_id IS NULL`), so outdated conclusions never resurface.
 

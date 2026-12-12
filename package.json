@@ -1,6 +1,6 @@
 {
   "name": "neuromcp",
-  "version": "0.30.2",
+  "version": "0.30.3",
   "mcpName": "io.github.AdelElo13/neuromcp",
   "description": "Semantic memory for AI agents — local-first MCP server with hybrid search, governance, and consolidation",
   "repository": {
@@ -12,6 +12,7 @@
     "bin",
     "scripts/backfill-embeddings.mjs",
     "scripts/consolidate-sessions.py",
+    "scripts/reprocess-exhausted.py",
     "scripts/com.neuromcp.consolidate.plist.template",
     "scripts/com.neuromcp.daemon.plist.template",
     "scripts/com.neuromcp.zombie-cleanup.plist.template",
@@ -22,6 +23,7 @@
     "scripts/wiki-obsidian-bridge.mjs",
     "scripts/launcher.sh",
     "scripts/run-consolidation.sh",
+    "scripts/with-consolidation-lock.py",
     "templates",
     "examples",
     "docs/QUICKSTART.md",
@@ -97,6 +99,8 @@
     "test:coverage": "vitest run --coverage",
     "test:perf": "vitest run -c vitest.perf.config.ts",
     "lint": "eslint src/ bin/ scripts/ && tsc --noEmit && tsc -p tsconfig.scripts.json",
+    "no-personal-defaults:portable": "node scripts/no-personal-defaults.mjs portable",
+    "no-personal-defaults:full": "node scripts/no-personal-defaults.mjs full",
     "docs:tools": "tsx scripts/generate-tools-doc.ts",
     "docs:tools:check": "tsx scripts/generate-tools-doc.ts --check",
     "eval": "tsx eval/runner.ts",

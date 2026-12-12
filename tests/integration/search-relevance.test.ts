@@ -231,6 +231,30 @@ describe('searchMemory relevance', () => {
     }
   });
 
+  it.each([
+    ['Welke waarde is nu goedgekeurd voor de wachttijd?', 'Correction: retry delay is 17 seconds and supersedes the earlier value.'],
+    ['Which retry delay did the user approve?', 'I approve a retry delay of 17 seconds.'],
+  ])('prefers relevant first-hand decision evidence for %s', async (query, approved) => {
+    const embedder = new ConstantEmbedder();
+    const [proposal, confirmed, unrelated, otherScope, expired] = await seed(embedder, [
+      { content: 'Proposed retry delay wachttijd: 19 seconds. Draft only.', importance: 0.6 },
+      { content: approved, importance: 0.5 },
+      { content: query + ' Correction: retry delay is 25.', importance: 0.5 },
+      { content: query + ' Correction: retry delay is 27.', importance: 0.5 },
+      { content: query + ' Correction: retry delay is 29.', importance: 0.5 },
+    ]);
+    const update = ctx.db.prepare('UPDATE memories SET source = ?, source_trust = ?, namespace = ?, valid_to = ? WHERE id = ?');
+    update.run('auto', 'medium', 'default', null, proposal);
+    update.run('user', 'high', 'default', null, confirmed);
+    update.run('user', 'low', 'default', null, unrelated);
+    update.run('user', 'high', 'other-project', null, otherScope);
+    update.run('user', 'high', 'default', '2020-01-01T00:00:00.000Z', expired);
+    const results = await searchMemory({
+      query, namespace: 'default', limit: 1, min_trust: 'medium', explain: false, graph_boost: false,
+    }, deps(embedder));
+    expect(results.map(r => r.id)).toEqual([confirmed]);
+  });
+
   it('hybrid:false orders by vector similarity, importance only breaks ties', async () => {
     const embedder = new BagOfWordsEmbedder();
     const [strong, weak, tieLow, tieHigh] = await seed(embedder, [
