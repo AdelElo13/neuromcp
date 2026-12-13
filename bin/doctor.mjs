@@ -189,7 +189,7 @@ export function readIndexModel(deps) {
 export function restoreHint(storedModels, indexDim) {
   const only = storedModels.length === 1 ? storedModels[0].embedding_model : undefined;
   if (only === 'bge-small-en-v1.5' || (only === undefined && indexDim === 384)) {
-    return 'keep the ONNX fallback (`npx neuromcp-download-model`) and set NEUROMCP_EMBEDDING_PROVIDER=onnx';
+    return 'keep the ONNX fallback (`npx --package=neuromcp neuromcp-download-model`) and set NEUROMCP_EMBEDDING_PROVIDER=onnx';
   }
   if (only !== undefined && only.startsWith('text-embedding')) {
     return `set OPENAI_API_KEY so ${only} is reachable`;
@@ -374,7 +374,7 @@ export function checkOnnxModel(deps = {}) {
     name,
     status: 'warn',
     info: `missing at ${userPath} and ${modelPath} — no offline embedding fallback yet. ` +
-      `It is downloaded automatically on first use; to fetch it now run \`npx neuromcp-download-model\` ` +
+      `It is downloaded automatically on first use; to fetch it now run \`npx --package=neuromcp neuromcp-download-model\` ` +
       `(or \`node scripts/download-model.mjs\` in a checkout).`,
   };
 }
@@ -637,8 +637,8 @@ export function checkEmbeddingIndex(deps) {
           `MODEL MISMATCH: ${dbPath} holds a ${indexDim}-dim index with embeddings by ${stored}, ` +
           `but the reachable ${indexDim}d provider is ${widthMatches.map((a) => a.provider).join(' / ')} — ` +
           `same width, different model: the runtime starts DEGRADED rather than mixing vector spaces. ` +
-          `Recovery: restore the original model, or rebuild with \`npx neuromcp-reembed\` (dry run) then ` +
-          `\`npx neuromcp-reembed --apply\`.`,
+          `Recovery: restore the original model, or rebuild with \`npx --package=neuromcp neuromcp-reembed\` (dry run) then ` +
+          `\`npx --package=neuromcp neuromcp-reembed --apply\`.`,
       };
     }
     const scope = requested === 'auto' ? '' : ` under NEUROMCP_EMBEDDING_PROVIDER=${requested}`;
@@ -654,8 +654,8 @@ export function checkEmbeddingIndex(deps) {
         `neuromcp 0.29.3+ starts in DEGRADED mode here (full-text search works, vector search off, ` +
         `new memories queued for backfill) — it does not crash. Recovery, pick one: ` +
         `(a) restore the ${indexDim}-dim provider — ${restoreHint(storedModels, indexDim)}; ` +
-        `or (b) rebuild the index for the provider you want: \`npx neuromcp-reembed\` (dry run on a COPY) then ` +
-        `\`npx neuromcp-reembed --apply\` (swaps it in, keeps a timestamped backup).`,
+        `or (b) rebuild the index for the provider you want: \`npx --package=neuromcp neuromcp-reembed\` (dry run on a COPY) then ` +
+        `\`npx --package=neuromcp neuromcp-reembed --apply\` (swaps it in, keeps a timestamped backup).`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -835,7 +835,7 @@ export function checkHooks(deps = {}) {
     installed = [];
   }
   if (installed.length === 0) {
-    return { name, status: 'skip', info: 'not installed (optional — `npx neuromcp-init-wiki`)' };
+    return { name, status: 'skip', info: 'not installed (optional — `npx --package=neuromcp neuromcp-init-wiki`)' };
   }
   /** @type {Record<string, string[]>} */
   let shipped = {};
@@ -871,7 +871,7 @@ export function checkHooks(deps = {}) {
     return {
       name,
       status: 'warn',
-      info: `${outdated.join(', ')} from an older neuromcp — run \`npx neuromcp-init-wiki\` to update ` +
+      info: `${outdated.join(', ')} from an older neuromcp — run \`npx --package=neuromcp neuromcp-init-wiki\` to update ` +
         '(unmodified hooks are updated automatically, with a backup)' +
         (edited.length > 0 ? `; edited by you (kept): ${edited.join(', ')}` : ''),
     };

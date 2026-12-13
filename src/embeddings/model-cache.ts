@@ -174,7 +174,7 @@ export async function ensureModel(
   if (downloadsDisabled(env)) {
     stderr.write(
       '[neuromcp] ONNX model missing and NEUROMCP_DISABLE_MODEL_DOWNLOAD=1 — ' +
-        'run `npx neuromcp-download-model` on a machine with network access.\n',
+        'run `npx --package=neuromcp neuromcp-download-model` on a machine with network access.\n',
     );
     return null;
   }
@@ -183,7 +183,7 @@ export async function ensureModel(
   } catch (err) {
     stderr.write(
       `[neuromcp] ONNX model download failed: ${err instanceof Error ? err.message : String(err)}. ` +
-        'Retry with `npx neuromcp-download-model`.\n',
+        'Retry with `npx --package=neuromcp neuromcp-download-model`.\n',
     );
     return null;
   }

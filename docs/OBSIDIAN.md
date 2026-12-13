@@ -13,13 +13,13 @@ edges in Obsidian's graph — without changing what neuromcp stores.
 
 ```bash
 # Preview what would change (writes nothing)
-npx neuromcp-obsidian-bridge --dry-run
+npx --package=neuromcp neuromcp-obsidian-bridge --dry-run
 
 # Rewrite ~/.neuromcp/wiki in place
-npx neuromcp-obsidian-bridge
+npx --package=neuromcp neuromcp-obsidian-bridge
 
 # Point at a different vault
-NEUROMCP_WIKI=/path/to/wiki npx neuromcp-obsidian-bridge
+NEUROMCP_WIKI=/path/to/wiki npx --package=neuromcp neuromcp-obsidian-bridge
 ```
 
 Then open `~/.neuromcp/wiki` as a vault in Obsidian and toggle the graph view.

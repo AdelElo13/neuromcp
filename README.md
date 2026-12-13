@@ -1,8 +1,8 @@
 # neuromcp — Sovereign Memory for AI agents
 
-**Any model. Your memory. Stays local.**
+**Any model. Your memory. Local storage.**
 
-neuromcp is the first **Sovereign Memory** layer for AI: an open-source MCP server that gives Claude, GPT, Gemini, and Ollama persistent, searchable memory — stored entirely on your machine. No API keys. No cloud sync. No subscription required to remember who you are.
+neuromcp is the first **Sovereign Memory** layer for AI: an open-source MCP server that gives Claude, GPT, Gemini, and Ollama persistent, searchable memory — stored entirely on your machine. No API key or subscription is required for local embeddings. See [local-only operation](#local-only-operation) for the difference between local storage and external providers.
 
 > **Sovereign Memory** = data that you own outright, lives on hardware you control, and is portable across every model you use. Cloud memory products own your data; Sovereign Memory means *you* do.
 
@@ -12,11 +12,13 @@ neuromcp is the first **Sovereign Memory** layer for AI: an open-source MCP serv
 [![CI](https://github.com/AdelElo13/neuromcp/actions/workflows/ci.yml/badge.svg)](https://github.com/AdelElo13/neuromcp/actions/workflows/ci.yml)
 
 ```bash
-npx neuromcp-init   # one command: detects your MCP clients, writes configs, sets up the wiki
+npm install -g neuromcp
+neuromcp-init --dry-run
+neuromcp-init
 ```
 
 Or run the bare server without any setup: `npx neuromcp`. Something not
-working? `npx neuromcp-doctor` diagnoses the daemon, Ollama, embeddings
+working? `npx --package=neuromcp neuromcp-doctor` diagnoses the daemon, Ollama, embeddings
 and the database in one run.
 
 ![neuromcp memory browser — entities, relations and a topic timeline, all read from your local SQLite](docs/assets/memory-browser.png)
@@ -32,7 +34,7 @@ zoom and click — served from `localhost`, never from a cloud. See
 GPT-5, Claude 4, Gemini — they all converge. The model you use next year will differ. The memory of every conversation, decision, and preference you build is yours. neuromcp keeps that layer on your machine and makes it portable across any MCP-compatible client.
 
 **Local-first is a design choice, not a limitation.**
-No telemetry. No data leaves your laptop. No vendor has a copy of your conversations. Audit every line of code that touches your memory. SQLite + local embeddings; everything fits on one disk.
+The database is local SQLite and does not sync to a Neuromcp service. Cloud embeddings and optional Claude session summarization can send text to external providers; the connected client also receives the memories you ask it to retrieve.
 
 **One install. Every client.**
 Claude Desktop, Cursor, Windsurf, Codex CLI, Continue, LibreChat, Open WebUI — neuromcp speaks MCP, so it works wherever MCP is supported. Switch models tomorrow; your memory follows.
@@ -180,23 +182,31 @@ Last session             → What happened last time
 
 ## Quick Start
 
-### One command (recommended)
+### Install and configure (recommended)
 
 ```bash
-npx neuromcp-init
+npm install -g neuromcp
+neuromcp-init --dry-run
+neuromcp-init
 ```
 
 Detects your installed MCP clients (Claude Desktop, Claude Code, Cursor,
 Windsurf), writes the `neuromcp` entry into each config (with a backup of
 the original), initializes the wiki + hooks, and checks whether Ollama is
-available. `--dry-run` previews everything without writing.
+available. `--dry-run` previews everything without writing. The optional macOS
+Claude cleanup job is not installed by setup; enable it separately with
+`neuromcp-enable-zombie-cleanup` only if you want it.
 
-For **GUI clients** (Claude Desktop, Codex Desktop) install permanently
-first: `npm install -g neuromcp && neuromcp-init`. Only a permanent
-install lets init write the absolute node + script paths those clients
-need — from the bare-`npx` cache (garbage-collected) it deliberately
-falls back to a PATH-dependent `npx` entry, which GUI clients usually
-cannot resolve.
+For a one-off preview without a permanent install, use
+`npx --package=neuromcp neuromcp-init --dry-run`. All helper commands in
+this guide are binaries inside the `neuromcp` package, not separate npm
+packages. After installing globally, you can invoke them directly
+without the `npx --package=neuromcp` prefix. To preview a particular
+published release, use `--package=neuromcp@<version>` with its exact version.
+
+Use the permanent install when configuring GUI clients. It lets init
+write stable, absolute Node and script paths instead of relying on the
+GUI's PATH. For Codex, follow the [separate setup](#codex-cli-and-desktop).
 
 ### Manual steps (what init does under the hood)
 
@@ -209,7 +219,7 @@ npx neuromcp
 **2. Initialize the wiki + hooks** (**required** for closed-loop attribution)
 
 ```bash
-npx neuromcp-init-wiki
+npx --package=neuromcp neuromcp-init-wiki
 ```
 
 This creates the wiki structure, installs hooks (Claude Code) and rules (other editors), and configures everything automatically. **Without this step**, `npx neuromcp` still runs as a plain MCP server with [46 tools](docs/TOOLS.md), but the critic hook that closes the attribution loop is not installed — retrieval works but usefulness scores never accumulate. Safe to run multiple times — won't overwrite existing config.
@@ -232,13 +242,13 @@ neuromcp works with any MCP-compatible editor. Two tiers of integration:
 
 ```bash
 # Auto-detect installed editors
-npx neuromcp-init-wiki
+npx --package=neuromcp neuromcp-init-wiki
 
 # Target a specific editor
-npx neuromcp-init-wiki --editor cursor
+npx --package=neuromcp neuromcp-init-wiki --editor cursor
 
 # Install rules for all supported editors
-npx neuromcp-init-wiki --editor all
+npx --package=neuromcp neuromcp-init-wiki --editor all
 ```
 
 Supported editors: `cursor`, `windsurf`, `cline`, `copilot` (VS Code), `jetbrains`, `zed`
@@ -267,8 +277,8 @@ To switch an existing install:
 
 ```bash
 ollama pull bge-m3
-npx neuromcp-reembed                 # dry run on a copy
-npx neuromcp-reembed --apply         # rebuild the index (keeps a backup)
+npx --package=neuromcp neuromcp-reembed                 # dry run on a copy
+npx --package=neuromcp neuromcp-reembed --apply         # rebuild the index (keeps a backup)
 ```
 
 Run the reembed with `NEUROMCP_EMBEDDING_MODEL=bge-m3` set. After that every
@@ -285,8 +295,8 @@ the Dutch benchmark above from 0.46 to 0.18.
 
 ```bash
 npm install -g neuromcp@latest
-npx neuromcp-init-wiki        # updates installed hooks; safe to re-run
-npx neuromcp-doctor check     # confirms hooks, daemon and embeddings
+npx --package=neuromcp neuromcp-init-wiki        # updates installed hooks; safe to re-run
+npx --package=neuromcp neuromcp-doctor check     # confirms hooks, daemon and embeddings
 ```
 
 `neuromcp-init-wiki` copies the Claude Code hooks once; until 0.30.0 it never
@@ -321,7 +331,7 @@ clients usually cannot resolve. The manual form is:
 `npx` is fine here because Claude Code runs from your terminal and
 inherits your PATH.
 
-### Claude Desktop / Codex Desktop / any GUI client
+### Claude Desktop
 
 GUI apps are started by the window manager, **not** by a login shell, so
 they inherit a minimal PATH that usually has neither `node` nor `npx`
@@ -350,6 +360,26 @@ npm root -g                     # → "args": ["<that>/neuromcp/bin/neuromcp.mjs
 (`bin/neuromcp.mjs` keeps its `#!/usr/bin/env node` shebang, so running it
 straight from a terminal still works.)
 
+### Codex CLI and Desktop
+
+`neuromcp-init` does not configure Codex. After the permanent npm
+install, add a stdio server in Codex using the **absolute Node
+executable** and the **absolute installed `neuromcp.mjs` path**. Find
+them with `which node` (PowerShell: `(Get-Command node).Source`) and
+`npm root -g`, respectively; append `neuromcp/bin/neuromcp.mjs` to the
+npm root. Use your actual paths, not the example paths above.
+
+```text
+codex mcp add neuromcp -- "/absolute/path/to/node" "/absolute/npm/root/neuromcp/bin/neuromcp.mjs"
+codex mcp list
+```
+
+In Codex Desktop, you can also use **Settings → MCP servers**: set
+the server command to the Node executable and add the installed script
+as its single argument. Codex stores MCP settings in `config.toml`,
+not the Claude JSON file. Restart the client and confirm it lists
+NeuroMCP tools such as `search_memory`.
+
 ### Cursor / Windsurf / Cline
 
 Same format — add to your editor's MCP settings. Copy-paste configs for
@@ -362,7 +392,7 @@ background daemon serves them all instead — one database connection, one
 embedding pipeline, no cold start per client:
 
 ```bash
-npx neuromcp-enable-daemon --port 3200   # macOS launchd agent; verify with: curl -s http://127.0.0.1:3200/health
+npx --package=neuromcp neuromcp-enable-daemon --port 3200   # macOS launchd agent; verify with: curl -s http://127.0.0.1:3200/health
 ```
 
 Then point clients at the daemon:
@@ -380,13 +410,14 @@ Then point clients at the daemon:
 
 The daemon binds loopback only, rejects non-allowlisted `Host` and
 `Origin` headers (DNS-rebinding defense), and is unauthenticated by
-design inside that boundary. Uninstall: `npx neuromcp-enable-daemon --uninstall`.
+design inside that boundary. Uninstall: `npx --package=neuromcp neuromcp-enable-daemon --uninstall`.
 
 ### Platform support
 
 | Component | macOS | Linux | Windows |
 |-----------|-------|-------|---------|
-| MCP server (stdio + HTTP) | ✅ | ✅ (CI) | ⚠️ untested — native deps ship win-x64 prebuilds, reports welcome |
+| Packed npm install and MCP stdio (Node 20/22) | Tested in CI | Tested in CI | Tested in CI on x64 |
+| MCP over HTTP | Supported | Supported | Not covered by the install matrix |
 | Shared daemon autostart (`enable-daemon`) | ✅ launchd | manual systemd | ❌ |
 | Auto-consolidation (`enable-consolidation`) | ✅ launchd | cron snippet | ❌ |
 | Claude Code hooks | ✅ | ✅ | ⚠️ untested |
@@ -439,7 +470,7 @@ The wiki (`~/.neuromcp/wiki`) is plain Markdown, so it opens directly as an
 the bridge once (idempotent, `--dry-run` supported):
 
 ```bash
-npx neuromcp-obsidian-bridge
+npx --package=neuromcp neuromcp-obsidian-bridge
 ```
 
 `neuromcp-init-wiki` also seeds a minimal `wiki/.obsidian/` (colour groups
@@ -539,7 +570,7 @@ You can also browse and edit the wiki manually — it's just Markdown files.
 Once you accumulate raw session logs, the wiki can be kept fresh automatically. A scheduled job reads unprocessed sessions, groups them per project (by detecting `$HOME/projects/<name>` paths in the session content), and uses the `claude` CLI to synthesise a `## [date]` entry into the right wiki page.
 
 ```bash
-npx neuromcp-enable-consolidation
+npx --package=neuromcp neuromcp-enable-consolidation
 ```
 
 **What it installs:**
@@ -559,9 +590,9 @@ npx neuromcp-enable-consolidation
 - Ledger (`~/.neuromcp/consolidation-ledger.json`) makes re-runs idempotent
 - Large project backlogs are auto-batched (default 15 sessions per `claude` call; override with `--max-sessions`)
 
-**Uninstall:** `npx neuromcp-enable-consolidation --uninstall`
+**Uninstall:** `npx --package=neuromcp neuromcp-enable-consolidation --uninstall`
 
-**Change interval:** `npx neuromcp-enable-consolidation --interval 7200` (every 2 hours)
+**Change interval:** `npx --package=neuromcp neuromcp-enable-consolidation --interval 7200` (every 2 hours)
 
 **Hallucination guard (eval-loop).** Every consolidator line must cite the numbered source fragments it rests on; a line without valid references is dropped. A second Haiku pass audits each line against exactly the fragments it cites (supported, speaker, single claim, duplicate of a named-project page, user-status claim); its answer is parsed strictly and an invalid answer writes nothing. Up to 30% of the lines may be removed (kept in `~/.neuromcp/review-queue/pruned/`); above that the window is retried and, after three attempts, goes to `~/.neuromcp/review-queue/exhausted/` with its source window. A batch that only failed on infrastructure (CLI outage, timeout) stays pending instead of being marked processed. The user's own words are rendered by code ("User statement (verbatim)", "The user reported: …"); only code writes a user-rule label, and only for a checked quote. Extracted facts are kept only when they pass a check against the audited text; every candidate gets a recorded outcome (accepted, duplicate or quarantined in `~/.neuromcp/review-queue/quarantine/`), and raw extractor answers are kept locally for 14 days in `~/.neuromcp/extractor-answers/` (`NEUROMCP_EXTRACTOR_ANSWER_RETENTION=0` turns that off).
 
@@ -584,12 +615,12 @@ Sessions that edit files (or run release commands) under a configured prefix are
 Once the wiki has content, make it *searchable* so the `UserPromptSubmit` hook can surface relevant pages automatically (no more "LLM must remember to call `search`"):
 
 ```bash
-npx neuromcp-index-wiki              # index wiki pages into memories_fts + memories_vec
-npx neuromcp-index-wiki --rebuild    # wipe wiki entries first, then reindex
-npx neuromcp-index-wiki --dry-run    # preview what would change
-npx neuromcp-index-wiki --no-embed   # FTS-only mode (no embedding provider needed)
+npx --package=neuromcp neuromcp-index-wiki              # index wiki pages into memories_fts + memories_vec
+npx --package=neuromcp neuromcp-index-wiki --rebuild    # wipe wiki entries first, then reindex
+npx --package=neuromcp neuromcp-index-wiki --dry-run    # preview what would change
+npx --package=neuromcp neuromcp-index-wiki --no-embed   # FTS-only mode (no embedding provider needed)
 
-npx neuromcp-backfill-embeddings     # embed any memory still missing a vector
+npx --package=neuromcp neuromcp-backfill-embeddings     # embed any memory still missing a vector
 ```
 
 The indexer splits each page on `##` section headers and stores every section as a deduplicated memory (`source='wiki'`, `category='wiki'`). Each section is both written to the FTS5 index *and* embedded via the configured provider (Ollama → OpenAI → ONNX) so vector search works too.
@@ -610,7 +641,7 @@ The hook is installed automatically by `neuromcp-init-wiki` and registered under
 
 ### Known upstream issues
 
-**`memories_vec` does not reclaim space after DELETE** — [sqlite-vec #54](https://github.com/asg017/sqlite-vec/issues/54) / [#265](https://github.com/asg017/sqlite-vec/issues/265). When you re-index after editing wiki sections, the old vector rows are marked deleted but their storage stays. The database file grows monotonically until you run `npx neuromcp-index-wiki --rebuild`, which drops and re-creates the vector rows. Run a rebuild every few weeks if you edit the wiki heavily.
+**`memories_vec` does not reclaim space after DELETE** — [sqlite-vec #54](https://github.com/asg017/sqlite-vec/issues/54) / [#265](https://github.com/asg017/sqlite-vec/issues/265). When you re-index after editing wiki sections, the old vector rows are marked deleted but their storage stays. The database file grows monotonically until you run `npx --package=neuromcp neuromcp-index-wiki --rebuild`, which drops and re-creates the vector rows. Run a rebuild every few weeks if you edit the wiki heavily.
 
 **`claude` CLI streaming hangs from non-TTY subprocesses on macOS** — if you script interactions with `claude -p` from another process (e.g. scheduled jobs), pipe it through `script -q /dev/null` to allocate a pseudo-TTY. Without that the stdout buffer never flushes. We work around this inside the consolidator where needed.
 
@@ -643,6 +674,25 @@ All via environment variables. Defaults work for most setups.
 | `NEUROMCP_STRICT_EMBEDDINGS` | unset | `1` = crash on an index/provider mismatch instead of starting degraded |
 | `NEUROMCP_EMBEDDING_RETRY_ATTEMPTS` | `3` | Passes over the provider cascade before degrading |
 | `NEUROMCP_EMBEDDING_RETRY_BASE_MS` | `500` | First backoff delay (doubles per attempt) |
+
+### Local-only operation
+
+The default embedding route (`auto`) tries Ollama, then OpenAI, then ONNX.
+If an OpenAI API key is inherited and OpenAI is selected, text used for
+embedding is sent to the configured endpoint. Ollama is local only if
+its configured host is on your machine. Optional Claude-based session
+summarization sends session text to Claude; do not enable that job in a
+local-only setup.
+
+To avoid cloud embeddings regardless of inherited API keys, set
+`NEUROMCP_EMBEDDING_PROVIDER=onnx` in the **MCP server's environment**.
+For offline runs, pre-cache the model while online with
+`npx --package=neuromcp neuromcp-download-model`, then also set
+`NEUROMCP_DISABLE_MODEL_DOWNLOAD=1` for the server. With ONNX selected and downloads disabled, a missing model
+prevents the server from starting. npm installation
+and the best-effort model download at install time can still use the
+network. To use your preferred cloud-based assistant, remember that the
+client may send retrieved context to its own model provider.
 
 ## What's new
 
@@ -703,8 +753,8 @@ hallucination vector for every LLM downstream.
 ## Troubleshooting
 
 ```bash
-npx neuromcp-doctor check          # human-readable report
-npx neuromcp-doctor check --json   # same checks, machine-readable
+npx --package=neuromcp neuromcp-doctor check          # human-readable report
+npx --package=neuromcp neuromcp-doctor check --json   # same checks, machine-readable
 ```
 
 One run checks: Node version, native modules actually loadable
@@ -741,9 +791,9 @@ ollama serve && ollama pull nomic-embed-text      # 768-dim index
 export NEUROMCP_EMBEDDING_PROVIDER=onnx
 
 # b) rebuild the index for the provider you want (works on a COPY first)
-npx neuromcp-reembed                 # dry run: rebuild a copy, report, discard
-npx neuromcp-reembed --keep-copy     # same, but keep the copy to inspect
-npx neuromcp-reembed --apply         # swap it in; original kept as *.pre-reembed-<ts>
+npx --package=neuromcp neuromcp-reembed                 # dry run: rebuild a copy, report, discard
+npx --package=neuromcp neuromcp-reembed --keep-copy     # same, but keep the copy to inspect
+npx --package=neuromcp neuromcp-reembed --apply         # swap it in; original kept as *.pre-reembed-<ts>
 ```
 
 Stop every client before `--apply`. Rollback is a file move back.
@@ -764,11 +814,10 @@ npm install -g neuromcp --ignore-scripts=false   # if your .npmrc disables them
 If you already installed with scripts off, reinstall as above (a bare
 `npm rebuild` in a global prefix does not reliably produce the binding).
 
-The ~33 MB ONNX fallback model no longer depends on the postinstall at
-all: it is downloaded **lazily on first use** into `~/.neuromcp/models`
-(user-writable even when the package lives in a root-owned global
-prefix). Fetch it ahead of time with `npx neuromcp-download-model`, or
-forbid the download entirely with `NEUROMCP_DISABLE_MODEL_DOWNLOAD=1`.
+The ~33 MB ONNX model is fetched at postinstall on a best-effort basis. If it is
+missing, the runtime can fetch it on first use into `~/.neuromcp/models`.
+`NEUROMCP_DISABLE_MODEL_DOWNLOAD=1` disables **runtime** download only.
+See [local-only operation](#local-only-operation) for offline usage.
 
 ## Comparison
 
@@ -783,7 +832,7 @@ forbid the download entirely with `NEUROMCP_DISABLE_MODEL_DOWNLOAD=1`.
 | Contradiction detection | 3-tier (supersede/coexist/flag) + graph edges | Belief updating | No | No | No |
 | Temporal validity | valid_from/valid_to on memories + relations | Yes | No | No | No |
 | Wiki knowledge base | Compiled Markdown + Git | No | No | Tiered blocks | No |
-| Local-first | SQLite, zero cloud | SQLite | Cloud / Postgres | Server | Local |
+| Local-first | Local SQLite; optional external providers | SQLite | Cloud / Postgres | Server | Local |
 | Embeddings | Built-in ONNX (zero config) + Ollama | External | External API | External | External |
 | Governance | Namespaces, trust levels, soft delete | Namespaces | API keys | Agent-scoped | Cross-agent |
 | Infrastructure | Zero | Zero | Cloud account | Server | Zero |

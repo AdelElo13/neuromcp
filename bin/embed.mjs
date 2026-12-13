@@ -128,7 +128,7 @@ if (existingDim && existingDim !== vector.length) {
   emit({
     ok: false,
     reason: `dim mismatch: existing memories_vec uses ${existingDim}, embedder returns ${vector.length}. ` +
-      `Re-backfill after changing providers (npx neuromcp-backfill-embeddings --rebuild-vec).`,
+      `Re-backfill after changing providers (npx --package=neuromcp neuromcp-backfill-embeddings --rebuild-vec).`,
   });
 }
 

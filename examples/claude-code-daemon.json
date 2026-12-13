@@ -1,5 +1,5 @@
 {
-  "$comment": "Claude Code with the shared daemon — native HTTP transport, no bridge process needed. Requires `npx neuromcp-enable-daemon --port 3200` once.",
+  "$comment": "Claude Code with the shared daemon — native HTTP transport, no bridge process needed. Requires `npx --package=neuromcp neuromcp-enable-daemon --port 3200` once.",
   "mcpServers": {
     "neuromcp": {
       "type": "http",

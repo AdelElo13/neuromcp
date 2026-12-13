@@ -5,7 +5,9 @@ This is the tight version. The [README](../README.md) has the deep details.
 ## 1. Install
 
 ```bash
-npx neuromcp-init
+npm install -g neuromcp
+neuromcp-init --dry-run
+neuromcp-init
 ```
 
 Detects your MCP clients (Claude Desktop, Claude Code, Cursor, Windsurf),
@@ -18,7 +20,7 @@ the wiki + hooks. Prefer manual? Copy a config from
 claude mcp add neuromcp -- npx -y neuromcp@latest
 ```
 
-For **GUI clients** (Claude Desktop, Codex Desktop) use absolute paths —
+For **Claude Desktop** use absolute paths —
 they are launched without a login PATH and usually cannot find `node`:
 
 ```jsonc
@@ -29,7 +31,8 @@ they are launched without a login PATH and usually cannot find `node`:
 ```
 
 `neuromcp-init` writes exactly that form for you — **from a permanent
-install**. Running it via bare `npx neuromcp-init` executes from npm's
+install**. Running the one-off preview
+(`npx --package=neuromcp neuromcp-init --dry-run`) executes from npm's
 npx cache, which is garbage-collected: baking that path into a config
 would break later, so init then falls back to the PATH-dependent `npx`
 entry (with a warning) and the GUI problem remains. For GUI clients do:
@@ -38,12 +41,14 @@ entry (with a warning) and the GUI problem remains. For GUI clients do:
 npm install -g neuromcp && neuromcp-init
 ```
 
-First run creates `~/.neuromcp/memory.db` automatically.
+For Codex, follow the [separate Codex setup](../README.md#codex-cli-and-desktop);
+the initializer does not configure it. First run creates
+`~/.neuromcp/memory.db` automatically.
 
 ## 2. Initialize the wiki + hooks (skip if you used neuromcp-init)
 
 ```bash
-npx neuromcp-init-wiki
+npx --package=neuromcp neuromcp-init-wiki
 ```
 
 Required for the full experience on Claude Code: session-start context
@@ -55,16 +60,16 @@ usefulness-attribution loop (step 5).
 Inside a Claude Code session:
 
 ```
-User: remember that my name is Adel and I live in Amsterdam
+User: remember that the sample delivery color is violet
 → Claude will call store_memory automatically
 
-User: what's my name?
+User: what is the sample delivery color?
 → Claude will call search_memory and answer from stored context
 ```
 
-No setup, no API keys, no embeddings to configure. Default provider
-is Ollama (`nomic-embed-text`) if you have it running locally; it
-falls back to a built-in ONNX model otherwise.
+Local embeddings require no API key. The default `auto` route tries
+Ollama, then OpenAI when available with a key, then ONNX. To rule out
+cloud embeddings, follow [local-only operation](../README.md#local-only-operation).
 
 ## 4. Optional: turn on local semantic search
 
@@ -74,12 +79,13 @@ If Ollama is installed and running:
 ollama pull nomic-embed-text
 ```
 
-neuromcp auto-detects it on next start. 768-dim embeddings, fully
-local, no data leaves your machine.
+neuromcp auto-detects it on next start. For local Ollama embeddings,
+use `NEUROMCP_EMBEDDING_PROVIDER=ollama` and a loopback Ollama host.
+The MCP client still receives context you retrieve.
 
 ## 5. The critic loop (auto-installed)
 
-`npx neuromcp-init-wiki` (step 2) installs and registers the
+`npx --package=neuromcp neuromcp-init-wiki` (step 2) installs and registers the
 Stop hook `neuromcp-critic.cjs` automatically. After each Claude
 Code session, this scans the transcript, finds which memories Claude
 actually cited in its replies, and updates the usefulness prior so
@@ -107,7 +113,7 @@ User: which memories have been most useful?
 or from the shell:
 
 ```bash
-npx neuromcp-query --text "project X" --limit 5
+npx --package=neuromcp neuromcp-query --text "project X" --limit 5
 node scripts/usefulness-dashboard.mjs          # weekly stats
 node scripts/ab-sweep.mjs                      # retrospective A/B
 ```
@@ -130,7 +136,7 @@ node scripts/ab-sweep.mjs                      # retrospective A/B
 ## Something broken?
 
 ```bash
-npx neuromcp-doctor check          # add --json for a machine-readable report
+npx --package=neuromcp neuromcp-doctor check          # add --json for a machine-readable report
 ```
 
 Checks Node, native modules, the database, the shared daemon, Ollama, the
@@ -142,8 +148,8 @@ mode (full-text search only). Restore the matching provider, or rebuild
 the index on a copy first:
 
 ```bash
-npx neuromcp-reembed           # dry run on a copy
-npx neuromcp-reembed --apply   # swap in; original kept as *.pre-reembed-<ts>
+npx --package=neuromcp neuromcp-reembed           # dry run on a copy
+npx --package=neuromcp neuromcp-reembed --apply   # swap in; original kept as *.pre-reembed-<ts>
 ```
 
 ## Where to go next

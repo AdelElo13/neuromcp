@@ -9,11 +9,11 @@
  * are skipped via their embedding_dim column.
  *
  * Usage:
- *   npx neuromcp-backfill-embeddings            # all unembedded memories
- *   npx neuromcp-backfill-embeddings --category wiki
- *   npx neuromcp-backfill-embeddings --limit 100
- *   npx neuromcp-backfill-embeddings --rebuild-vec
- *   npx neuromcp-backfill-embeddings --dry-run
+ *   npx --package=neuromcp neuromcp-backfill-embeddings            # all unembedded memories
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --category wiki
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --limit 100
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --rebuild-vec
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --dry-run
  */
 
 import { existsSync } from 'node:fs';

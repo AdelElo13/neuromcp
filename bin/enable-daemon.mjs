@@ -9,10 +9,10 @@
  * port conflicts, one shared DB, one embedding pipeline.
  *
  * Usage:
- *   npx neuromcp-enable-daemon                # install on default port 3200
- *   npx neuromcp-enable-daemon --port 43210   # custom port
- *   npx neuromcp-enable-daemon --dry-run      # preview, no side effects
- *   npx neuromcp-enable-daemon --uninstall    # remove launchd agent
+ *   npx --package=neuromcp neuromcp-enable-daemon                # install on default port 3200
+ *   npx --package=neuromcp neuromcp-enable-daemon --port 43210   # custom port
+ *   npx --package=neuromcp neuromcp-enable-daemon --dry-run      # preview, no side effects
+ *   npx --package=neuromcp neuromcp-enable-daemon --uninstall    # remove launchd agent
  *
  * After install, point every MCP client at the daemon:
  *

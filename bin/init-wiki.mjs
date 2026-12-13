@@ -11,9 +11,9 @@
  * Safe to run multiple times — won't overwrite existing files.
  *
  * Usage:
- *   npx neuromcp-init-wiki                    # auto-detect editors
- *   npx neuromcp-init-wiki --editor cursor    # explicit editor
- *   npx neuromcp-init-wiki --editor all       # install all rules
+ *   npx --package=neuromcp neuromcp-init-wiki                    # auto-detect editors
+ *   npx --package=neuromcp neuromcp-init-wiki --editor cursor    # explicit editor
+ *   npx --package=neuromcp neuromcp-init-wiki --editor all       # install all rules
  */
 
 import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -387,25 +387,10 @@ if (!requestedEditor || requestedEditor === 'claude' || requestedEditor === 'all
     }
   }
 
-  // ─── Auto-install zombie-cleanup (macOS only, opt-OUT via --no-zombie-cleanup) ──
-  // The Claude desktop app persists session metadata before any user message
-  // exists, creating "No messages yet" zombies in Recents. We auto-install
-  // a launchd reaper to keep that clean. See anthropics/claude-code#59134.
-  // Failures here never break init-wiki — the user can run it manually later.
-  const skipZombie = args.includes('--no-zombie-cleanup');
-  if (!skipZombie && platform() === 'darwin') {
-    console.log('');
-    console.log('🧹 Auto-installing Claude desktop-app zombie-session cleanup…');
-    try {
-      const installerPath = join(__dirname, 'enable-zombie-cleanup.mjs');
-      execFileSync('node', [installerPath], { stdio: 'inherit' });
-    } catch (err) {
-      warn(`zombie-cleanup auto-install skipped: ${err.message || 'see above'}`);
-      console.log('  Run later: npx neuromcp-enable-zombie-cleanup');
-    }
-  } else if (!skipZombie) {
-    console.log('');
-    console.log(`  · zombie-cleanup skipped — macOS only (your platform: ${platform()})`);
+  // The macOS cleanup job is account-wide. Only its explicit installer may
+  // register it; ordinary setup must not replace an existing background job.
+  if (platform() === 'darwin' && !args.includes('--no-zombie-cleanup')) {
+    console.log('  Optional macOS Claude cleanup: npx --package=neuromcp neuromcp-enable-zombie-cleanup');
   }
 }
 
@@ -466,5 +451,5 @@ if (!requestedEditor) {
 }
 
 console.log('💡 Optional: enable auto-consolidation (raw sessions → wiki every 4h):');
-console.log('   npx neuromcp-enable-consolidation\n');
+console.log('   npx --package=neuromcp neuromcp-enable-consolidation\n');
 console.log('   Requires the `claude` CLI (Claude Code) + python3 on PATH.\n');

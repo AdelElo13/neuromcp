@@ -19,9 +19,9 @@
  *   - CRLF-safe: CRLF files stay CRLF; trailing newline is preserved.
  *
  * Usage:
- *   npx neuromcp-obsidian-bridge            # rewrite ~/.neuromcp/wiki
- *   npx neuromcp-obsidian-bridge --dry-run  # report, write nothing
- *   NEUROMCP_WIKI=/path npx neuromcp-obsidian-bridge
+ *   npx --package=neuromcp neuromcp-obsidian-bridge            # rewrite ~/.neuromcp/wiki
+ *   npx --package=neuromcp neuromcp-obsidian-bridge --dry-run  # report, write nothing
+ *   NEUROMCP_WIKI=/path npx --package=neuromcp neuromcp-obsidian-bridge
  */
 
 import { readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';

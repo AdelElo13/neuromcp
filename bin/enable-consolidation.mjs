@@ -14,10 +14,10 @@
  *  - `claude` CLI on PATH (Claude Code)
  *
  * Usage:
- *   npx neuromcp-enable-consolidation                     # default 4h interval
- *   npx neuromcp-enable-consolidation --interval 14400    # custom seconds
- *   npx neuromcp-enable-consolidation --dry-run           # preview, no side effects
- *   npx neuromcp-enable-consolidation --uninstall         # remove launchd agent
+ *   npx --package=neuromcp neuromcp-enable-consolidation                     # default 4h interval
+ *   npx --package=neuromcp neuromcp-enable-consolidation --interval 14400    # custom seconds
+ *   npx --package=neuromcp neuromcp-enable-consolidation --dry-run           # preview, no side effects
+ *   npx --package=neuromcp neuromcp-enable-consolidation --uninstall         # remove launchd agent
  */
 
 import { existsSync, mkdirSync, copyFileSync, chmodSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -112,7 +112,7 @@ ok(`claude CLI: ${claude}`);
 // --- copy scripts into $HOME/.neuromcp/scripts/ ---
 // index-wiki.mjs is NOT copied here — it needs its sibling node_modules
 // (better-sqlite3, sqlite-vec) which only exist inside the neuromcp package.
-// The consolidator triggers it via `npx neuromcp-index-wiki` instead.
+// The consolidator triggers it via `npx --package=neuromcp neuromcp-index-wiki` instead.
 if (dryRun) {
   info('[DRY RUN] would copy scripts + render plist + launchctl bootstrap — no changes made.');
   info(`        SCRIPTS_DIR = ${SCRIPTS_DIR}`);

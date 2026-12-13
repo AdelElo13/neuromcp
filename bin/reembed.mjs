@@ -20,11 +20,11 @@
  *     memories may stay behind in the original file.
  *
  * Usage:
- *   npx neuromcp-reembed                     # dry run on a copy
- *   npx neuromcp-reembed --apply             # rebuild + swap in (keeps backup)
- *   npx neuromcp-reembed --db /path/to.db    # explicit database
- *   npx neuromcp-reembed --limit 200         # only embed the first N (smoke test)
- *   npx neuromcp-reembed --keep-copy         # dry run, but leave the copy on disk
+ *   npx --package=neuromcp neuromcp-reembed                     # dry run on a copy
+ *   npx --package=neuromcp neuromcp-reembed --apply             # rebuild + swap in (keeps backup)
+ *   npx --package=neuromcp neuromcp-reembed --db /path/to.db    # explicit database
+ *   npx --package=neuromcp neuromcp-reembed --limit 200         # only embed the first N (smoke test)
+ *   npx --package=neuromcp neuromcp-reembed --keep-copy         # dry run, but leave the copy on disk
  */
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -521,7 +521,7 @@ async function main() {
     if (args.keepCopy) {
       process.stdout.write(
         `\n✓ dry run complete. Rebuilt copy kept at:\n  ${copyPath}\n` +
-          `  Inspect it with: NEUROMCP_DB_PATH=${copyPath} npx neuromcp-doctor check\n` +
+          `  Inspect it with: NEUROMCP_DB_PATH=${copyPath} npx --package=neuromcp neuromcp-doctor check\n` +
           '  Re-run with --apply to swap it in.\n\n',
       );
     } else {

@@ -187,7 +187,7 @@ export class OnnxEmbeddingProvider implements EmbeddingProvider {
 
     if (this.modelPath === null) {
       throw new Error(
-        `ONNX model not found. Run: npx neuromcp-download-model\n` +
+        `ONNX model not found. Run: npx --package=neuromcp neuromcp-download-model\n` +
         `Expected location: ~/.neuromcp/models/${MODEL_FILENAME} (or <package>/models/)`,
       );
     }
