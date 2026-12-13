@@ -1,79 +1,145 @@
-name: Publish to npm (Trusted Publishing / OIDC)
-
-# Publishes the package to npm on a GitHub release using npm Trusted
-# Publishing (OIDC) — no stored publish credential at all. GitHub mints a short-lived OIDC
-# token that npm exchanges for publish rights, and npm records build
-# provenance automatically.
-#
-# ONE-TIME SETUP (npmjs.com, done by the maintainer):
-#   npmjs.com -> package `neuromcp` -> Settings -> Trusted Publishing ->
-#   Add GitHub Actions publisher:
-#     Organization/user: AdelElo13
-#     Repository:        neuromcp
-#     Workflow filename: npm-publish.yml
-#   (leave Environment blank unless you add one below)
-# After that, no token is ever needed again -- this workflow publishes on
-# every GitHub release. The mcp-registry-publish workflow runs in parallel
-# and waits (retry loop) for npm to show the version before publishing to
-# the MCP registry.
+name: Verify release package and publish to npm
 
 on:
+  push:
+    branches: [release/neuromcp-clean]
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to npm after every check passes (main only)
+        type: boolean
+        default: false
+      npm_tag:
+        description: npm distribution tag for a manual publish
+        type: choice
+        options: [next, latest]
+        default: next
 
 permissions:
   contents: read
-  id-token: write   # required for OIDC Trusted Publishing
 
 jobs:
-  publish:
+  package:
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
-
-      # NOTE: deliberately NOT configuring an npm registry on setup-node.
-      # Doing so makes setup-node write an .npmrc auth entry backed by a
-      # literal placeholder value; npm then authenticates with that bogus
-      # credential and never attempts Trusted Publishing (the registry
-      # answers E404 on PUT). OIDC requires NO npm auth config at all —
-      # a unit test (npm-publish-workflow.test.ts) pins this.
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Use an npm that supports Trusted Publishing (OIDC)
-        # OIDC publish support landed in npm 11.5.1; node@22 ships an older
-        # npm, so upgrade explicitly. Pinned major to avoid surprise jumps.
-        run: npm install -g npm@^11
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Plan v4.1 §0.G: no release without a green no-personal-defaults:full. The maintainer's forbidden-token list
-      # comes from the NEUROMCP_FORBIDDEN_TOKENS secret (one token per line) and is written OUTSIDE the checkout.
-      # A missing or empty secret makes the gate exit 2: the release fails, it is never skipped.
-      - name: Generic product gate (no-personal-defaults:full, required)
+      - name: Required source privacy gate
         env:
           NEUROMCP_FORBIDDEN_TOKENS: ${{ secrets.NEUROMCP_FORBIDDEN_TOKENS }}
         run: |
           umask 077
-          list="$RUNNER_TEMP/neuromcp-forbidden-tokens.txt"
+          list="$(mktemp "$RUNNER_TEMP/neuromcp-tokens.XXXXXX")"
+          trap 'rm -f -- "$list"' EXIT
           printf '%s\n' "$NEUROMCP_FORBIDDEN_TOKENS" > "$list"
+          unset NEUROMCP_FORBIDDEN_TOKENS
           NEUROMCP_FORBIDDEN_TOKENS_FILE="$list" npm run no-personal-defaults:full
-          rm -f "$list"
 
-      - name: Build
-        run: npm run build
-
-      - name: Publish (OIDC -- no token)
-        # No auth-token env var is set: with a configured trusted publisher
-        # npm uses the workflow's OIDC identity to authenticate the publish.
-        # Provenance is attached automatically. Verbose loglevel so a failed
-        # OIDC exchange is visible in the run log instead of a bare
-        # ENEEDAUTH (auth headers are redacted by npm).
-        env:
-          NPM_CONFIG_LOGLEVEL: verbose
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Pack exactly once
+        id: pack
         run: |
-          npm --version
-          npm publish
+          mkdir -p "$RUNNER_TEMP/candidate"
+          npm pack --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/neuromcp-pack.json"
+          mv "$RUNNER_TEMP"/neuromcp-*.tgz "$RUNNER_TEMP/candidate/neuromcp.tgz"
+          cd "$RUNNER_TEMP/candidate"
+          sha256sum neuromcp.tgz | tee SHA256SUMS
+          cut -d ' ' -f 1 SHA256SUMS | sed 's/^/sha256=/' >> "$GITHUB_OUTPUT"
+          tar -tzf neuromcp.tgz > manifest.txt
+
+      - name: Required privacy gate on the exact archive
+        env:
+          NEUROMCP_FORBIDDEN_TOKENS: ${{ secrets.NEUROMCP_FORBIDDEN_TOKENS }}
+        run: |
+          umask 077
+          list="$(mktemp "$RUNNER_TEMP/neuromcp-archive-tokens.XXXXXX")"
+          trap 'rm -f -- "$list"' EXIT
+          printf '%s\n' "$NEUROMCP_FORBIDDEN_TOKENS" > "$list"
+          unset NEUROMCP_FORBIDDEN_TOKENS
+          mkdir -p "$RUNNER_TEMP/check-package"
+          tar -xzf "$RUNNER_TEMP/candidate/neuromcp.tgz" -C "$RUNNER_TEMP/check-package"
+          NEUROMCP_FORBIDDEN_TOKENS_FILE="$list" node scripts/no-personal-defaults.mjs full --root "$RUNNER_TEMP/check-package/package"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-npm-candidate
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    name: Exact package on ${{ matrix.os }} (Node ${{ matrix.node }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-npm-candidate
+          path: ${{ runner.temp }}/candidate
+      - run: npm ci --ignore-scripts
+      - name: Install checked bytes and exercise setup and recall
+        env:
+          NEUROMCP_SMOKE_ARCHIVE: ${{ runner.temp }}/candidate/neuromcp.tgz
+          NEUROMCP_SMOKE_SHA256: ${{ needs.package.outputs.sha256 }}
+        run: npm run test:package
+
+  publish:
+    needs: [package, install]
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g npm@^11
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-npm-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Publish the tested bytes only using npm Trusted Publishing
+        env:
+          EXPECTED_SHA: ${{ needs.package.outputs.sha256 }}
+          DIST_TAG: ${{ github.event_name == 'release' && (github.event.release.prerelease && 'next' || 'latest') || inputs.npm_tag }}
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  neuromcp.tgz\n' "$EXPECTED_SHA" | sha256sum --check
+          case "$DIST_TAG" in next|latest) ;; *) exit 2 ;; esac
+          npm publish ./neuromcp.tgz --tag "$DIST_TAG"
+          version="$(tar -xOzf neuromcp.tgz package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+          expected="sha512-$(openssl dgst -sha512 -binary neuromcp.tgz | openssl base64 -A)"
+          for attempt in 1 2 3 4 5 6; do
+            observed="$(npm view "neuromcp@$version" dist.integrity --prefer-online 2>/dev/null || true)"
+            tagged="$(npm view "neuromcp@$DIST_TAG" version --prefer-online 2>/dev/null || true)"
+            if [[ "$observed" == "$expected" && "$tagged" == "$version" ]]; then
+              echo "Registry integrity and tag verified for neuromcp@$version"
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          echo 'Publish submitted, but registry integrity/tag not yet verified' >&2
+          exit 1

@@ -25,7 +25,7 @@ describe('npm-publish workflow — Trusted Publishing (OIDC)', () => {
     expect(workflow).not.toMatch(/NODE_AUTH_TOKEN/);
     expect(workflow).not.toMatch(/NPM_TOKEN/);
     // The only secret is the forbidden-token list of the release gate (plan v4.1 §0.G), never an npm credential.
-    expect([...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1])).toEqual(['NEUROMCP_FORBIDDEN_TOKENS']);
+    expect([...workflow.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1])).toEqual(['NEUROMCP_FORBIDDEN_TOKENS', 'NEUROMCP_FORBIDDEN_TOKENS']);
     expect(workflow).not.toMatch(/_authToken/);
   });
 
@@ -53,5 +53,22 @@ describe('npm-publish workflow — release gate', () => {
   it('runs the full no-personal-defaults gate before building and publishing', () => {
     assertFullGateBeforePublish(workflow, /npm publish/);
     expect(workflow.search(/no-personal-defaults:full/)).toBeLessThan(workflow.search(/run: npm run build/));
+  });
+});
+
+describe('npm-publish workflow — single tested tarball', () => {
+  it('scans the extracted bytes before making the candidate downloadable', () => {
+    expect(workflow.indexOf('full --root')).toBeGreaterThan(workflow.indexOf('Pack exactly once'));
+    expect(workflow.indexOf('full --root')).toBeLessThan(workflow.indexOf('actions/upload-artifact'));
+  });
+
+  it('requires the tested checksum and does not publish on a release branch push', () => {
+    expect(workflow).toMatch(/needs: \[package, install\]/);
+    expect(workflow).toContain('inputs.publish == true');
+    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow).toContain('NEUROMCP_SMOKE_SHA256:');
+    expect(workflow).toContain('npm publish ./neuromcp.tgz --tag');
+    expect(workflow).toContain('sha256sum --check');
+    expect(workflow).toContain('dist.integrity');
   });
 });

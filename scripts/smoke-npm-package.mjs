@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -64,14 +64,26 @@ try {
   mkdirSync(prefix);
   writeFileSync(npmrc, '');
   writeFileSync(npmEnv.npm_config_globalconfig, '');
-  const pack = spawnSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', root], {
-    env: npmEnv,
-    encoding: 'utf8',
-    timeout: 60_000,
-  });
-  assert.equal(pack.status, 0, pack.stderr || String(pack.error));
-  const [{ filename }] = JSON.parse(pack.stdout);
-  const tarball = join(root, filename);
+  const exactArchive = process.env.NEUROMCP_SMOKE_ARCHIVE;
+  let tarball;
+  if (exactArchive) {
+    tarball = resolve(exactArchive);
+  } else {
+    assert(!process.env.NEUROMCP_SMOKE_SHA256, 'A release hash must have an explicit archive');
+    const pack = spawnSync(process.execPath, [npm, 'pack', '--json', '--pack-destination', root], {
+      env: npmEnv,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    assert.equal(pack.status, 0, pack.stderr || String(pack.error));
+    const [{ filename }] = JSON.parse(pack.stdout);
+    tarball = join(root, filename);
+  }
+  const digest = createHash('sha256').update(readFileSync(tarball)).digest('hex');
+  if (exactArchive) {
+    assert.match(process.env.NEUROMCP_SMOKE_SHA256 ?? '', /^[0-9a-f]{64}$/);
+    assert.equal(digest, process.env.NEUROMCP_SMOKE_SHA256, 'Archive differs from release package');
+  }
   const install = spawnSync(process.execPath, [npm, 'install', '--no-audit', '--no-fund', '--save-exact', tarball], {
     cwd: prefix,
     env: npmEnv,
@@ -79,6 +91,22 @@ try {
     timeout: 240_000,
   });
   assert.equal(install.status, 0, String(install.error ?? install.signal ?? 'npm install failed'));
+  const cursorDir = join(home, '.cursor');
+  const config = join(cursorDir, 'mcp.json');
+  const original = JSON.stringify({ mcpServers: { fixture: { command: 'untouched' } } });
+  mkdirSync(cursorDir);
+  writeFileSync(config, original);
+  const initPath = join(prefix, 'node_modules', 'neuromcp', 'bin', 'init.mjs');
+  for (const flags of [['--dry-run'], []]) {
+    const init = spawnSync(process.execPath, [initPath, '--client', 'cursor', ...flags], {
+      cwd: prefix, env: npmEnv, encoding: 'utf8', timeout: 45_000,
+    });
+    assert.equal(init.status, 0, init.stderr || String(init.error));
+    if (flags.length) assert.equal(readFileSync(config, 'utf8'), original);
+  }
+  const configured = JSON.parse(readFileSync(config, 'utf8'));
+  assert.equal(configured.mcpServers.fixture.command, 'untouched');
+  assert(configured.mcpServers.neuromcp.args[0].endsWith('neuromcp.mjs'));
   const content = 'Acme smoke: the preferred delivery color is violet.';
   const first = await connect();
   let storedId;
@@ -97,8 +125,7 @@ try {
     const parsed = z.object({ results: z.array(z.object({ id: z.string(), content: z.string() })) }).parse(found);
     assert(parsed.results.some(row => row.id === storedId && row.content === content), JSON.stringify(found));
   } finally { await second.close(); }
-  const digest = createHash('sha256').update(readFileSync(tarball)).digest('hex');
-  process.stdout.write(`npm archive ${filename} sha256 ${digest}: install, MCP start, store and recall after restart passed\n`);
+  process.stdout.write(`npm archive ${basename(tarball)} sha256 ${digest}: install, setup, MCP start, store and recall after restart passed\n`);
 } finally {
   rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 }
