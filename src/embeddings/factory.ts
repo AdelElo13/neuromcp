@@ -217,7 +217,7 @@ export async function selectEmbeddingProvider(
         provider: null,
         rejected,
         explicitError:
-          'ONNX provider requested but model not found. Run: npx neuromcp-download-model',
+          'ONNX provider requested but model not found. Run: npx --package=neuromcp neuromcp-download-model',
       };
     }
   }
@@ -241,6 +241,6 @@ export async function createEmbeddingProvider(
   throw new Error(
     `No embedding provider available (requested: ${config.embeddingProvider}). ` +
     'Install Ollama with nomic-embed-text (recommended), set OPENAI_API_KEY for OpenAI, ' +
-    'or run: npx neuromcp-download-model for the ONNX fallback.',
+    'or run: npx --package=neuromcp neuromcp-download-model for the ONNX fallback.',
   );
 }

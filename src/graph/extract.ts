@@ -93,7 +93,7 @@ export function extractEntities(
   };
 
   // 1. Bracketed type markers — highest confidence
-  //    e.g. [person] Name, [project] GoAmanah, [tool] Playwright
+  //    e.g. [person] Name, [project] Acmeshop, [tool] Playwright
   const bracketPattern = /\[(\w+)\]\s+([^\n.,:;]+)/g;
   for (const match of content.matchAll(bracketPattern)) {
     const entityType = match[1]!.toLowerCase();

@@ -48,6 +48,8 @@ if [ "$LOCK_STATUS" -eq 3 ]; then
     printf '[%s] another consolidation run is active, skip\n' "$(date '+%Y-%m-%d %H:%M:%S')" >>"$LOG"
     exit 0
 fi
+# 0.1a: the consolidator takes the same lock itself (consolidation_lock); hand it this held descriptor.
+export NEUROMCP_LOCK_FD=9
 
 # Runs started by the 0.30.0 pre-release used a mkdir lock; respect a live one.
 LEGACY_LOCK_DIR="$HOME/.neuromcp/consolidation.lock"
@@ -67,11 +69,11 @@ fi
 
 # Count sessions (portable: avoid glob failures + excludes checkpoints)
 TOTAL=$(find "$SESSIONS_DIR" -maxdepth 1 -type f -name '*.md' ! -name '*checkpoint*' 2>/dev/null | wc -l | tr -d ' ')
-DONE=0
-if [ -f "$LEDGER" ]; then
-    DONE=$("$PYTHON_BIN" -c "import json,sys; d=json.load(open('$LEDGER')); print(len(d.get('processed',[])))" 2>/dev/null || printf '0')
-fi
-PENDING=$((TOTAL - DONE))
+# 0.1b: pending comes from the consolidator itself (processed, needs_reprocess, unmapped and retry eligibility).
+# Anything but a plain non-negative integer (failure, older script) falls back to the conservative TOTAL.
+PENDING=$("$PYTHON_BIN" "$SCRIPT_DIR/consolidate-sessions.py" --count-pending 2>/dev/null) || PENDING=""
+case "$PENDING" in ''|*[!0-9]*) PENDING=$TOTAL ;; esac
+DONE=$((TOTAL - PENDING))
 printf '[%s] pending=%s total=%s done=%s threshold=%s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$PENDING" "$TOTAL" "$DONE" "$PENDING_THRESHOLD" >>"$LOG"
 

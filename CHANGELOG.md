@@ -3,6 +3,80 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0] — 2026-12-12
+
+**Upgrade:** after `npm i -g neuromcp@1.0.0` run `npx neuromcp-enable-consolidation`
+(copies the new consolidation scripts to `~/.neuromcp/scripts/`) and
+`npx neuromcp-init-wiki` (updates the persist hook). Until then the old
+scripts keep running and `neuromcp-doctor` reports the hook as outdated.
+
+### Fixed
+
+- **FIX: one over-stated line threw away a whole consolidation batch.** The
+  auditor rejected the entire summary for a single unsupported line, every
+  retry regenerated all lines with new small errors, and after three tries
+  every fact of the batch was lost — 3000+ batches sat in
+  `review-queue/exhausted/`. The lines the auditor names are now removed (with
+  their sub-bullets) and the remainder is **re-audited**; only an approved
+  remainder reaches the wiki, and only if no claim the first audit flagged is
+  still in it. A line is removed only when it clearly states the claim: every
+  number/version in the claim must be in the line, and a line that matches as
+  well as another one is ambiguous. Pruning is refused when a claim cannot be
+  located that way or more than half of the lines would go; then the old retry
+  path runs. Removed lines are kept in `review-queue/pruned/`.
+- **Auditor hardening.** Every audit uses per-call random delimiters (source or
+  summary text can no longer close a block early), repeats its integrity policy
+  after the data, and treats `approved: true` with listed unsupported claims as
+  a rejection. Facts extracted from an approved summary are kept only when
+  their words come from that audited text.
+- **FIX: a claude CLI outage silently marked sessions as processed.** When the
+  last attempt failed on infrastructure (CLI exit, timeout, empty output,
+  auditor unavailable) the batch was still exhausted as terminal and its
+  sessions were never summarised; during a launchd "Not logged in" outage this
+  happened thousands of times. Such batches now stay pending
+  (`consolidation-no-verdict.json`): up to 42 runs (7 days) when the CLI
+  fails at once, which costs nothing, but only 3 runs when it keeps timing
+  out, so an oversized batch cannot cost model time forever. An unusable model
+  answer (no fenced summary) counts as a real failure, not an outage. Note: the scheduled run
+  only looks back `NEUROMCP_WINDOW_DAYS` (default 7); after a longer outage run
+  `consolidate-sessions.py --since <date>` once.
+- **FIX: `neuromcp-doctor` reported a healthy bge-m3 install as broken.** In
+  `auto` it probed a hardcoded nomic-embed-text, while the runtime follows the
+  model of the existing index; result: "DIMENSION MISMATCH … broken (exit 2)".
+  The doctor now resolves the model exactly like the runtime, and its
+  recovery advice names the model that built the index.
+
+### Changed
+
+- **Decision questions find the decision, not just the topic.** A hybrid
+  search whose query asks what is currently decided ("current", "now",
+  "huidige") or what was approved ("approved", "goedgekeurd") looks past the
+  normal candidate window for first-hand user memories with high source trust
+  that are relevant to the query, and ranks an explicit revision ("correction",
+  "supersedes") or an affirmative approval ahead of proposals about the same
+  topic. Validity, trust, namespace and relevance filters are unchanged, and
+  other searches return exactly the same results as before.
+
+### Added
+
+- **Projects outside `~/projects`.** `~/.neuromcp/project-dirs.json` maps a
+  wiki project to directory prefixes, e.g.
+  `{"acme-web": ["~/work/acme/web"]}`. The persist hook and
+  consolidation file work under a configured prefix (longest prefix, path
+  boundaries on both sides) under that project; work beside it in the same
+  parent directory keeps its old attribution. Prefixes like `/`, `~` or other
+  paths with fewer than three components are ignored.
+- **`scripts/reprocess-exhausted.py`** re-audits exhausted batches.
+  `--estimate` (default) makes no model calls. `--pilot N` writes results to
+  `review-queue/reprocess-pilot/` without touching the wiki. `--apply` appends
+  only re-audited sections, under the consolidation lock. Exhausted batches now
+  record their source sessions; files from before 1.0.0 do not, and are only
+  processed with `--accept-guessed-sources` — their sources are guessed from
+  raw sessions, so provenance is weaker (the source list is kept in an HTML
+  comment in the section). Recovered sections never produce facts, so old
+  history cannot supersede current facts. Batches that never got a summary
+  (`skip_outage_no_summary`) cannot be recovered by this tool.
+
 ## [0.30.2] — 2026-10-15
 
 ### Fixed
@@ -264,7 +338,7 @@ instead of the system's own plumbing.
 - **FIX: `neuromcp-doctor` probed the default daemon port instead of the
   configured one.** On a standard `enable-daemon` install the port lives in
   the launchd plist's `EnvironmentVariables`, not in the user's interactive
-  shell — the doctor probed 3200 and reported a healthy daemon on 33200 as
+  shell — the doctor probed 3200 and reported a healthy daemon on a custom port as
   "not reachable" (found live right after the 0.29.3 upgrade). Port
   resolution is now: explicit `NEUROMCP_DAEMON_PORT` env var → the launchd
   plist (via `plutil`, darwin-only, silent fallback) → default 3200. When an
@@ -944,7 +1018,7 @@ instance. One shared DB. One embedding pipeline. No port conflicts.
   before producing a summary, the audit fail-closed path queued the empty
   batch to `~/.neuromcp/review-queue/`, the launchd job logged
   `0/N projects updated`, and wiki pages have not been updated since
-  2026-05-19 (project `home` page) / 2026-05-28 (`csm-staging`). Two
+  2026-05-19 (project `home` page) / 2026-05-28 (`staging`). Two
   related symptoms observed in the same call sites: a 3s stdin-handshake
   stall (`Warning: no stdin data received in 3s, proceeding without it`)
   when the parent process is non-TTY (launchd, subprocess.run without an
@@ -1265,7 +1339,7 @@ v0.23.0 ships an opt-in local workaround until that fix lands.
 ## [0.22.1] — 2026-05-14
 
 Sanitization follow-up. An independent review (Codex) of the v0.22.0
-tarball flagged three hardcoded `/Users/a` paths that the v0.22.0 scan
+tarball flagged three hardcoded `/Users/<name>` paths that the v0.22.0 scan
 missed: one functional fallback in another hook, and two strings inside
 a one-off migration script with personal entity data. v0.22.1 strips
 all three from the published artifact.
@@ -1273,8 +1347,8 @@ all three from the published artifact.
 ### Fixed
 
 - **`templates/hooks/neuromcp-auto-capture.js`**: same kind of leak as
-  the persist hook had pre-v0.22.0 — `process.env.HOME || '/Users/a'`
-  fallback would route a user's auto-capture DB writes to `/Users/a`
+  the persist hook had pre-v0.22.0 — `process.env.HOME || '/Users/<name>'`
+  fallback would route a user's auto-capture DB writes to `/Users/<name>`
   if `$HOME` was unset. Replaced with the same
   `HOME = process.env.HOME || process.env.USERPROFILE || '/tmp'`
   constant used by `neuromcp-persist.cjs`.
@@ -1289,7 +1363,7 @@ all three from the published artifact.
   in the tarball: `ab-sweep.mjs`, `backfill-verbatim.mjs`,
   `build-mcpb.sh`, `migrate-memory.ts`, `usefulness-dashboard.mjs`.
   `migrate-memory.ts` in particular contained personal entity-data
-  observation strings (`"Home directory: /Users/a"`, etc.) that have
+  observation strings (`"Home directory: /Users/<name>"`, etc.) that have
   no business in an installed package — it imported `../src/*` paths
   that wouldn't have resolved from the tarball anyway, so removing it
   costs nothing functionally.
@@ -1342,7 +1416,7 @@ were affected by the same leak.
   shipped template now includes the work-state.md auto-update flow,
   wiki-log recent-activity tail, and periodic checkpoint logic that
   the maintainer has been iterating on since v0.5.0. All hardcoded
-  user-specific paths (nine `/Users/a` fallbacks) replaced with a
+  user-specific paths (nine `/Users/<name>` fallbacks) replaced with a
   single `HOME = process.env.HOME || process.env.USERPROFILE || "/tmp"`
   constant.
 - **`bin/init-wiki.mjs` migration logic**: on rerun, detects an old

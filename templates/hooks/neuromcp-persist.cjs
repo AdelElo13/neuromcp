@@ -57,8 +57,57 @@ function writeOffsets(offsets) {
     fs.renameSync(tmp, OFFSETS_FILE);
   } catch {}
 }
+// Projects that live outside ~/projects: ~/.neuromcp/project-dirs.json maps
+// a wiki project name to directory prefixes, e.g.
+//   { "acme-web": ["~/work/acme/web", "~/work/acme/app"] }
+// A path under a configured prefix (longest wins) belongs to that project.
+const PROJECT_NAME_RE = /^[A-Za-z0-9_.-]+$/;
+let projectDirsCache;
+function validProjectDir(abs) {
+  // Same footgun guard as consolidate-sessions.py: no "/", no HOME itself,
+  // at least three path components.
+  return abs.startsWith("/") && abs.split("/").filter(Boolean).length >= 3 && abs !== HOME;
+}
+function projectDirs() {
+  if (projectDirsCache !== undefined) return projectDirsCache;
+  projectDirsCache = [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(HOME, ".neuromcp", "project-dirs.json"), "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return projectDirsCache;
+    for (const [name, dirs] of Object.entries(raw)) {
+      if (!PROJECT_NAME_RE.test(name) || name.startsWith(".") || !Array.isArray(dirs)) continue;
+      for (const entry of dirs) {
+        if (typeof entry !== "string" || !entry.trim()) continue;
+        const d = entry.trim();
+        const abs = (d.startsWith("~/") ? path.join(HOME, d.slice(2)) : d).replace(/\/+$/, "");
+        if (!validProjectDir(abs)) continue;
+        const tilde = abs.startsWith(HOME + path.sep) ? "~" + abs.slice(HOME.length) : null;
+        projectDirsCache.push({ name, prefixes: tilde ? [abs, tilde] : [abs] });
+      }
+    }
+  } catch {}
+  return projectDirsCache;
+}
+const RIGHT_BOUNDARY = new Set([..." \t\"'`;&|)/:,]}>="]);
+const LEFT_BOUNDARY = new Set([..." \t\"'`=(:,[{<"]);
+function configuredProjectOf(p) {
+  let best = null;
+  for (const { name, prefixes } of projectDirs()) {
+    for (const prefix of prefixes) {
+      for (let i = p.indexOf(prefix); i !== -1; i = p.indexOf(prefix, i + 1)) {
+        if (i > 0 && !LEFT_BOUNDARY.has(p[i - 1])) continue;
+        const next = p[i + prefix.length];
+        if (next !== undefined && !RIGHT_BOUNDARY.has(next)) continue;
+        if (!best || prefix.length > best.len) best = { name, len: prefix.length };
+      }
+    }
+  }
+  return best ? best.name : null;
+}
 function projectOf(p) {
   if (typeof p !== "string") return null;
+  const configured = configuredProjectOf(p);
+  if (configured) return configured;
   let prefix = PROJECTS_ROOT + path.sep;
   let i = p.indexOf(prefix);
   if (i === -1) { prefix = "~/projects/"; i = p.indexOf(prefix); }        // shell commands use ~
@@ -72,10 +121,14 @@ function messageText(content) {
   return content.filter((x) => x && x.type === "text" && typeof x.text === "string").map((x) => x.text).join(" ");
 }
 
+// R11 (2b): the CLI's slash-command envelope and local-command output, as a FULL match only (any human text around
+// them keeps the message the user's) - the same rule as the consolidator's technical envelopes.
+const CLI_COMMAND_ENVELOPE_RE = /^(?:<command-name>[^<]*<\/command-name>(?:\s*<command-message>[^<]*<\/command-message>)?(?:\s*<command-args>[^<]*<\/command-args>)?|<local-command-(?:stdout|stderr)>[^<]*<\/local-command-(?:stdout|stderr)>)$/;
+
 /** Summary of transcript bytes [startOffset, EOF). Returns null when unreadable. */
 function summarizeOwnTranscript(transcriptPath, startOffset) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
-  const out = { userMessages: [], tools: new Set(), files: new Set(), releases: [], cwds: new Set(), projects: new Set(), end: startOffset };
+  const out = { userMessages: [], cliContext: [], tools: new Set(), files: new Set(), releases: [], cwds: new Set(), projects: new Set(), end: startOffset };
   try {
     const { end } = forEachJsonlLine(transcriptPath, (line) => {
       let e; try { e = JSON.parse(line); } catch { return; }
@@ -84,7 +137,13 @@ function summarizeOwnTranscript(transcriptPath, startOffset) {
       const content = e.message?.content ?? e.content;
       if (role === "user" && !e.isMeta) {
         const text = messageText(content).replace(/\s+/g, " ").trim();
-        if (text) { out.userMessages.push(text.slice(0, 200)); if (out.userMessages.length > 30) out.userMessages.shift(); }   // keep the most recent
+        // R11 (2b): a record the CLI generated (a compaction summary, transcript-only context) is not something the user
+        // typed; it is kept as context under its own heading, never among the user's messages.
+        // Keep the complete command envelope so downstream authority checks can classify it too.
+        const cli = e.isCompactSummary === true || e.isVisibleInTranscriptOnly === true || CLI_COMMAND_ENVELOPE_RE.test(text);
+        const list = cli ? out.cliContext : out.userMessages;
+        // This raw log is source evidence, not a preview. Keep every message in this Stop segment.
+        if (text) list.push(text);
       }
       if (Array.isArray(content)) for (const part of content) {
         if (!part || part.type !== "tool_use" || typeof part.name !== "string") continue;
@@ -347,7 +406,7 @@ try {
       if (prev && prev.path === parsed.transcript_path && prev.offset <= size) startOffset = prev.offset;
     } catch {}
     const own = summarizeOwnTranscript(parsed.transcript_path, startOffset);
-    if (own && own.userMessages.length === 0 && own.tools.size === 0) {
+    if (own && own.userMessages.length === 0 && own.cliContext.length === 0 && own.tools.size === 0) {
       offsets[sessionKey] = { path: parsed.transcript_path, offset: own.end };
       writeOffsets(offsets);
       process.stderr.write("[neuromcp-persist] Nothing new since previous Stop; no raw log\n");
@@ -360,6 +419,7 @@ try {
     if (parsed.session_id) parts.push(`Session ID: ${parsed.session_id}`);
     if (own) {
       if (own.userMessages.length) parts.push(`User messages:\n${own.userMessages.map((m) => `- ${m}`).join("\n")}`);
+      if (own.cliContext.length) parts.push(`CLI context (not typed by the user):\n${own.cliContext.map((m) => `- ${m}`).join("\n")}`);
       if (tools.length) parts.push(`Tools used: ${tools.join(", ")}`);
       if (files.length) parts.push(`Files modified:\n${filesMatch[1]}`);
       if (own.releases.length) parts.push(`Release commands:\n${own.releases.map((r) => `- ${r}`).join("\n")}`);

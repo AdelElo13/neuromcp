@@ -30,14 +30,16 @@ describe('consolidate-sessions.py — isolated claude -p calls', () => {
     // summary repeated it and the auditor rejected the batch as unsupported.
     // CLAUDE.md files leaked the same way. MCP servers are pure overhead and
     // opened daemon sessions per call.
-    const blocks = SCRIPT.split(/subprocess\.run\(/).slice(1);
+    const blocks = SCRIPT.split(/(?:subprocess\.run|budgeted_run)\(/).slice(1);
     const claudeBlocks = blocks.filter((b) => /"claude",\s*"-p"/.test(b));
     expect(claudeBlocks.length).toBeGreaterThan(0);
     for (const [i, block] of claudeBlocks.entries()) {
       const head = block.slice(0, 500);
       expect(head, `claude -p call #${i + 1} missing *CLAUDE_ISOLATION_ARGS`).toMatch(/\*CLAUDE_ISOLATION_ARGS/);
-      expect(head, `claude -p call #${i + 1} missing env=CLAUDE_ISOLATED_ENV`).toMatch(/env\s*=\s*CLAUDE_ISOLATED_ENV/);
+      expect(head, `claude -p call #${i + 1} missing env=CLAUDE_ISOLATED_ENV (or AUDIT_ENV)`).toMatch(/env\s*=\s*(CLAUDE_ISOLATED_ENV|AUDIT_ENV)/);
     }
+    // R10 (2): the audit env is the isolated env plus only the requested thinking cap
+    expect(SCRIPT).toMatch(/AUDIT_ENV = \{\*\*CLAUDE_ISOLATED_ENV, \*\*\(\{"MAX_THINKING_TOKENS": "0"\} if AUDIT_THINKING == "off" else \{\}\)\}/);
     expect(SCRIPT).toMatch(/"disableAllHooks":\s*True/);
     expect(SCRIPT).toMatch(/"--setting-sources",\s*"user"/);
     expect(SCRIPT).toMatch(/"--disable-slash-commands"/);
@@ -52,7 +54,9 @@ describe('consolidate-sessions.py — failure diagnostics', () => {
     // hid the auth failure above for 10 weeks.
     expect(SCRIPT).toMatch(/def _cli_diag\(/);
     expect(SCRIPT).toMatch(/no output for .*: \{diag\}/);
-    expect(SCRIPT).toMatch(/empty response from auditor \(exit=\{r\.returncode\}: \{_cli_diag\(r\)\}\)/);
+    expect(SCRIPT).toMatch(/empty response from auditor \(exit=\{r\.returncode\}: \{_cli_diag\(r, 'audit'/);
+    // 0.1e: the reason carries a redacted, bounded hint plus a diagnostic reference, never raw stdout/stderr.
+    expect(SCRIPT).toMatch(/ref = record_diagnostic\(stage, r\.stdout, r\.stderr, exit=r\.returncode/);
     expect(SCRIPT).not.toMatch(/return r\.stdout if r\.returncode == 0 else None/);
   });
 });
@@ -71,7 +75,7 @@ describe('consolidate-sessions.py — claude -p invocation regressions', () => {
     // Without stdin=subprocess.DEVNULL, launchd / non-TTY parents cause a 3s
     // stdin-handshake stall and `claude -p` exits 1 with
     // "Warning: no stdin data received in 3s, proceeding without it".
-    const blocks = SCRIPT.split(/subprocess\.run\(/).slice(1);
+    const blocks = SCRIPT.split(/(?:subprocess\.run|budgeted_run)\(/).slice(1);
     const claudeBlocks = blocks.filter((b) => /"claude",\s*"-p"/.test(b));
     expect(
       claudeBlocks.length,

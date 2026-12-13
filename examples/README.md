@@ -7,11 +7,11 @@ The fastest path is the interactive setup, which detects your clients and
 writes these configs for you:
 
 ```bash
-npx neuromcp-init
+npx --package=neuromcp neuromcp-init
 ```
 
 Prefer doing it by hand? Pick your client below. When something doesn't
-work, run `npx neuromcp-doctor` first — it checks the daemon, Ollama, the
+work, run `npx --package=neuromcp neuromcp-doctor` first — it checks the daemon, Ollama, the
 ONNX fallback model and the database, and tells you what to fix.
 
 | File | Client | Mode |
@@ -32,7 +32,7 @@ setup, but N clients = N processes, each with its own embedding pipeline.
 pipeline, no cold start per client. Install it with:
 
 ```bash
-npx neuromcp-enable-daemon --port 3200   # macOS launchd; Linux: systemd manually
+npx --package=neuromcp neuromcp-enable-daemon --port 3200   # macOS launchd; Linux: systemd manually
 ```
 
 Stdio-only clients (Claude Desktop) reach the daemon through

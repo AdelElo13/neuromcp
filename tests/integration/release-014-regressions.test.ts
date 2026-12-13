@@ -103,7 +103,8 @@ function runNode(
 
 describe('0.14.1 regressions', () => {
   let sb: { dir: string; dbPath: string; wikiDir: string };
-  const env = () => ({ NEUROMCP_DB: sb.dbPath, NEUROMCP_WIKI: sb.wikiDir });
+  // Own lock file: backfill takes the shared consolidation lock (0.1a); never contend with a real scheduled run.
+  const env = () => ({ NEUROMCP_DB: sb.dbPath, NEUROMCP_WIKI: sb.wikiDir, NEUROMCP_LOCK_FILE: join(sb.dir, 'consolidation.flock') });
 
   beforeAll(() => {
     sb = makeSandbox();

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -72,6 +72,29 @@ describe('neuromcp-init-wiki hooks', () => {
         ],
       },
     });
+
+  it('does not register or write a macOS background job during default setup', () => {
+    const stub = join(home, 'command-stubs');
+    mkdirSync(stub);
+    const marker = join(home, 'launchctl-called');
+    if (process.platform === 'darwin') {
+      writeFileSync(join(stub, 'launchctl'), '#!/bin/sh\ntouch "$NEUROMCP_TEST_LAUNCH_MARKER"\nexit 0\n', { mode: 0o755 });
+      writeFileSync(join(stub, 'jq'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    }
+    const result = spawnSync(process.execPath, [INIT], {
+      env: {
+        ...process.env, HOME: home, USERPROFILE: home,
+        PATH: stub + delimiter + (process.env.PATH ?? ''),
+        NEUROMCP_TEST_LAUNCH_MARKER: marker,
+      },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(home, 'Library', 'LaunchAgents', 'com.neuromcp.zombie-cleanup.plist'))).toBe(false);
+    expect(existsSync(settingsPath)).toBe(true);
+  });
 
   it('a fresh install uses .cjs for every CommonJS hook', () => {
     const r = runInit(home);

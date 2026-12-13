@@ -3,9 +3,10 @@ import type { BenchmarkResult } from './benchmark.js';
 export interface Target {
   readonly name: string;
   readonly target: number;
-  readonly actual: number;
+  readonly actual: number | null;
   readonly unit: string;
   readonly higherIsBetter: boolean;
+  readonly notApplicable?: boolean;
 }
 
 export interface Report {
@@ -25,13 +26,16 @@ const DEFAULT_TARGETS = {
 } as const;
 
 function status(target: Target): string {
+  if (target.notApplicable) return 'N/A';
+  if (target.actual === null || !Number.isFinite(target.actual)) return 'NOT_MEASURED';
   if (target.higherIsBetter) {
     return target.actual >= target.target ? 'PASS' : 'FAIL';
   }
   return target.actual <= target.target ? 'PASS' : 'FAIL';
 }
 
-function formatValue(value: number, unit: string): string {
+function formatValue(value: number | null, unit: string): string {
+  if (value === null || !Number.isFinite(value)) return 'NOT_MEASURED';
   if (unit === 'ms') return `${value.toFixed(1)}ms`;
   return (value * 100).toFixed(1) + '%';
 }
@@ -80,6 +84,7 @@ export function generateReport(
     },
     {
       name: 'Exclusion Pass Rate',
+      notApplicable: result.queryResults.length > 0 && result.queryResults.every(q => q.excludedIds.length === 0),
       target: thresholds.exclusionPassRate,
       actual: result.exclusionPassRate,
       unit: 'ratio',
@@ -87,7 +92,7 @@ export function generateReport(
     },
   ];
 
-  const passed = targets.every((t) => status(t) === 'PASS');
+  const passed = result.queryResults.length > 0 && targets.every((t) => ['PASS', 'N/A'].includes(status(t)));
 
   const rows = targets
     .map((t) => {

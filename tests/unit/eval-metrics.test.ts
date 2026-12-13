@@ -47,11 +47,11 @@ describe('eval retrieval metrics', () => {
     expect(ndcgAtK(['g1', 'g2', 'g3', 'x', 'y'], gold, 5)).toBeCloseTo(1, 6);
   });
 
-  it('empty gold set yields zeros, not NaN', () => {
+  it('empty gold set is unmeasured, never a fabricated zero', () => {
     const empty = new Set<string>();
-    expect(recallAtK(ranked, empty, 5)).toBe(0);
-    expect(ndcgAtK(ranked, empty, 5)).toBe(0);
-    expect(hitAtK(ranked, empty, 5)).toBe(0);
+    expect(() => recallAtK(ranked, empty, 5)).toThrow(/gold/i);
+    expect(() => ndcgAtK(ranked, empty, 5)).toThrow(/gold/i);
+    expect(() => hitAtK(ranked, empty, 5)).toThrow(/gold/i);
   });
 
   it('computeRetrievalMetrics bundles all metrics consistently', () => {
@@ -61,5 +61,18 @@ describe('eval retrieval metrics', () => {
     expect(m.precision5).toBeCloseTo(2 / 5, 6);
     expect(m.mrr).toBeCloseTo(1 / 2, 6);
     expect(m.hit5).not.toBe(m.recall5); // the bug this file guards against
+  });
+});
+
+// Duplicates consume rank positions; they cannot earn repeated relevance credit.
+describe('duplicate retrieval regression', () => {
+  it('does not inflate recall or precision and does not pull rank 6 into top 5', () => {
+    const ids = ['g1', 'g1', 'g1', 'g1', 'g1', 'g2'];
+    expect(recallAtK(ids, new Set(['g1', 'g2']), 5)).toBe(0.5);
+    expect(precisionAtK(ids, new Set(['g1', 'g2']), 5)).toBe(0.2);
+  });
+  it('discounts the second distinct hit at its original rank', () => {
+    expect(ndcgAtK(['g1', 'g1', 'g2'], new Set(['g1', 'g2']), 3))
+      .toBeCloseTo((1 + 1 / Math.log2(4)) / (1 + 1 / Math.log2(3)), 12);
   });
 });

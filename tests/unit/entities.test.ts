@@ -32,10 +32,10 @@ describe('entities', () => {
   });
 
   it('searchEntities finds by name', () => {
-    upsertEntity(ctx.db, 'GoAmanah', 'project', 'default');
-    upsertEntity(ctx.db, 'DakDeel', 'project', 'default');
+    upsertEntity(ctx.db, 'Acmeshop', 'project', 'default');
+    upsertEntity(ctx.db, 'RoofPlan', 'project', 'default');
 
-    const results = searchEntities(ctx.db, 'GoAmanah', 'default', 5);
-    expect(results.some(e => e.name === 'GoAmanah')).toBe(true);
+    const results = searchEntities(ctx.db, 'Acmeshop', 'default', 5);
+    expect(results.some(e => e.name === 'Acmeshop')).toBe(true);
   });
 });

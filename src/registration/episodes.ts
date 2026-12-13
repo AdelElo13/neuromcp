@@ -13,7 +13,7 @@ export function registerEpisodeTools(server: McpServer, deps: ServerDeps): void 
   server.registerTool('start_episode', {
     description: 'Start a new episode (session/task context). Memories stored with this episode_id will be grouped together. Use to track what happened during a session.',
     inputSchema: {
-      title: z.string().describe('Episode title (e.g. "Deploy agentproofs-io", "Debug auth flow")'),
+      title: z.string().describe('Episode title (e.g. "Deploy acme-web", "Debug auth flow")'),
       namespace: z.string().optional().describe('Namespace (default: config default)'),
       metadata: z.record(z.unknown()).optional().describe('Arbitrary metadata'),
     },

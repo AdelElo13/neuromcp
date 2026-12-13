@@ -9,14 +9,15 @@
  * are skipped via their embedding_dim column.
  *
  * Usage:
- *   npx neuromcp-backfill-embeddings            # all unembedded memories
- *   npx neuromcp-backfill-embeddings --category wiki
- *   npx neuromcp-backfill-embeddings --limit 100
- *   npx neuromcp-backfill-embeddings --rebuild-vec
- *   npx neuromcp-backfill-embeddings --dry-run
+ *   npx --package=neuromcp neuromcp-backfill-embeddings            # all unembedded memories
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --category wiki
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --limit 100
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --rebuild-vec
+ *   npx --package=neuromcp neuromcp-backfill-embeddings --dry-run
  */
 
 import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,26 @@ const DB_PATH = process.env.NEUROMCP_DB || join(HOME, '.neuromcp', 'memory.db');
 
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry-run');
+
+// 0.1a (plan v4.1): consolidation, reprocess, migration and backfill share one kernel lock. A writing run holds it
+// only through with-consolidation-lock.py: NEUROMCP_LOCK_FD counts only when the wrapper confirms (--check-fd) that
+// this descriptor is the lock file and holds the lock; otherwise the run re-executes itself under the wrapper. A
+// held lock exits 3 without writing anything.
+function holdsConsolidationLock(python, wrapper) {
+  const fd = process.env.NEUROMCP_LOCK_FD;
+  if (!fd || !/^\d{1,4}$/.test(fd)) return false;
+  const stdio = Array.from({ length: Number(fd) + 1 }, () => 'ignore');
+  stdio[Number(fd)] = Number(fd);
+  return spawnSync(python, [wrapper, '--check-fd', fd], { stdio }).status === 0;
+}
+if (!DRY_RUN) {
+  const python = process.env.NEUROMCP_PYTHON || 'python3';
+  const wrapper = join(__dirname, 'with-consolidation-lock.py');
+  if (!holdsConsolidationLock(python, wrapper)) {
+    const r = spawnSync(python, [wrapper, process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NEUROMCP_LOCK_FD: '' } });
+    process.exit(r.status ?? 1);
+  }
+}
 const REBUILD_VEC = args.includes('--rebuild-vec');
 const limitIdx = args.indexOf('--limit');
 

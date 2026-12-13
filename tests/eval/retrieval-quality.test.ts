@@ -13,7 +13,9 @@ const FIXTURES_DIR = resolve(__dirname, '../../eval/fixtures');
 // The default run still measures and prints the value for visibility.
 const PERF_ASSERT = process.env.NEUROMCP_PERF_ASSERT === '1';
 
-function expectSearchP95(p95Ms: number, targetMs: number): void {
+function expectSearchP95(p95Ms: number | null, targetMs: number): void {
+  expect(p95Ms).not.toBeNull();
+  if (p95Ms === null) throw new Error('Latency not measured');
   if (PERF_ASSERT) {
     expect(p95Ms, 'Search P95 latency above target').toBeLessThan(targetMs);
   } else {

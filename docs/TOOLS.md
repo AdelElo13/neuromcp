@@ -244,7 +244,7 @@ Start a new episode (session/task context). Memories stored with this episode_id
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `title` | string | yes | Episode title (e.g. "Deploy agentproofs-io", "Debug auth flow") |
+| `title` | string | yes | Episode title (e.g. "Deploy acme-web", "Debug auth flow") |
 | `namespace` | string | no | Namespace (default: config default) |
 | `metadata` | record | no | Arbitrary metadata |
 

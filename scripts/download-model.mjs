@@ -4,7 +4,7 @@
  *
  * Runs in two situations:
  *   1. as the package `postinstall` (best effort, `|| true`), and
- *   2. as `npx neuromcp-download-model`, the documented manual fetch for
+ *   2. as `npx --package=neuromcp neuromcp-download-model`, the documented manual fetch for
  *      installs where lifecycle scripts are disabled (`npm install
  *      --ignore-scripts`, a hardened .npmrc, pnpm's build allowlist).
  *
@@ -96,7 +96,7 @@ async function main() {
   const response = await fetch(MODEL_URL);
   if (!response.ok || !response.body) {
     process.stderr.write(
-      `[neuromcp] Download failed: ${response.status}. Retry with: npx neuromcp-download-model\n`,
+      `[neuromcp] Download failed: ${response.status}. Retry with: npx --package=neuromcp neuromcp-download-model\n`,
     );
     process.exitCode = 1;
     return;
@@ -130,7 +130,7 @@ function runDownloadCli() {
   main().catch((err) => {
   process.stderr.write(
     `[neuromcp] Model download failed: ${err instanceof Error ? err.message : String(err)}\n` +
-      '[neuromcp] The server downloads it lazily on first use, or run: npx neuromcp-download-model\n',
+      '[neuromcp] The server downloads it lazily on first use, or run: npx --package=neuromcp neuromcp-download-model\n',
   );
   process.exitCode = 1;
 });

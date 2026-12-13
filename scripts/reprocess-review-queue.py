@@ -59,15 +59,28 @@ def load_ledger() -> set[str]:
         return set()
 
 
-_WIKI_ACTIVITY_MARKER = "--- Recent Wiki Activity ---"
 PROJECTS_LINE_RE = re.compile(r"^Projects:\s*(.+)$", re.M)
 DIRECTORY_RE = re.compile(r"^directory:\s*(.+)$", re.M)
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_\-.]+$")
 
 
+_CS = None
+
+
+def _cs():
+    """consolidate-sessions.py, loaded once: the recycled-tail rule is shared, never re-implemented here."""
+    global _CS
+    if _CS is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("consolidate_sessions", Path(__file__).resolve().parent / "consolidate-sessions.py")
+        _CS = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_CS)  # type: ignore[union-attr]
+    return _CS
+
+
 def detect_projects(content: str) -> list[str]:
     """Same attribution as consolidate-sessions.py detect_projects (2026-10-15)."""
-    body = content.split(_WIKI_ACTIVITY_MARKER, 1)[0]
+    body = _cs().session_body(content)
     explicit = PROJECTS_LINE_RE.search(body)
     if explicit:
         names = sorted({n.strip() for n in explicit.group(1).split(",")
@@ -107,6 +120,20 @@ def projects_with_pending_sessions() -> set[str]:
 
 
 def main() -> int:
+    """0.1a: runs under the shared consolidation lock (never prunes while a consolidation reads the queue)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("consolidate_sessions", Path(__file__).resolve().parent / "consolidate-sessions.py")
+    cs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cs)  # type: ignore[union-attr]
+    try:
+        with cs.consolidation_lock():
+            return prune_queue()
+    except cs.LockBusy:
+        print("consolidation is running (consolidation.flock is held) — try again later")
+        return cs.LOCK_BUSY_EXIT
+
+
+def prune_queue() -> int:
     if not REVIEW_QUEUE.exists():
         print("review-queue/ does not exist — nothing to prune.")
         return 0

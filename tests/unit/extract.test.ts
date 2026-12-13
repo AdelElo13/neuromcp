@@ -9,14 +9,14 @@ describe('extractEntities (regex)', () => {
   afterEach(() => { teardownTestDb(ctx); });
 
   it('extracts bracketed type markers', () => {
-    const memId = insertTestMemory(ctx, { content: '[project] GoAmanah is a zakat platform' });
-    const entities = extractEntities(ctx.db, memId, '[project] GoAmanah is a zakat platform', 'default');
-    expect(entities.some(e => e.name.includes('GoAmanah'))).toBe(true);
+    const memId = insertTestMemory(ctx, { content: '[project] Acmeshop is a booking platform' });
+    const entities = extractEntities(ctx.db, memId, '[project] Acmeshop is a booking platform', 'default');
+    expect(entities.some(e => e.name.includes('Acmeshop'))).toBe(true);
   });
 
   it('extracts file paths', () => {
-    const memId = insertTestMemory(ctx, { content: 'Config at /Users/adel/projects/neuromcp/config.ts' });
-    const entities = extractEntities(ctx.db, memId, 'Config at /Users/adel/projects/neuromcp/config.ts', 'default');
+    const memId = insertTestMemory(ctx, { content: 'Config at /Users/jane/projects/neuromcp/config.ts' });
+    const entities = extractEntities(ctx.db, memId, 'Config at /Users/jane/projects/neuromcp/config.ts', 'default');
     expect(entities.some(e => e.entity_type === 'path')).toBe(true);
   });
 
@@ -27,8 +27,8 @@ describe('extractEntities (regex)', () => {
   });
 
   it('extracts URLs', () => {
-    const memId = insertTestMemory(ctx, { content: 'Deployed at https://agentproofs.io' });
-    const entities = extractEntities(ctx.db, memId, 'Deployed at https://agentproofs.io', 'default');
+    const memId = insertTestMemory(ctx, { content: 'Deployed at https://acme-web.example' });
+    const entities = extractEntities(ctx.db, memId, 'Deployed at https://acme-web.example', 'default');
     expect(entities.some(e => e.entity_type === 'url')).toBe(true);
   });
 

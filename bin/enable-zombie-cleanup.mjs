@@ -24,10 +24,10 @@
  *  - jq on PATH (used by the cleanup script to parse local_*.json)
  *
  * Usage:
- *   npx neuromcp-enable-zombie-cleanup                  # default 300s interval
- *   npx neuromcp-enable-zombie-cleanup --interval 600   # custom seconds
- *   npx neuromcp-enable-zombie-cleanup --dry-run        # preview, no side effects
- *   npx neuromcp-enable-zombie-cleanup --uninstall      # remove launchd agent
+ *   npx --package=neuromcp neuromcp-enable-zombie-cleanup                  # default 300s interval
+ *   npx --package=neuromcp neuromcp-enable-zombie-cleanup --interval 600   # custom seconds
+ *   npx --package=neuromcp neuromcp-enable-zombie-cleanup --dry-run        # preview, no side effects
+ *   npx --package=neuromcp neuromcp-enable-zombie-cleanup --uninstall      # remove launchd agent
  */
 
 import { existsSync, mkdirSync, copyFileSync, chmodSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -161,4 +161,4 @@ console.log(`  ${scriptTarget}`);
 console.log(`Or kick launchd now:\n  launchctl kickstart gui/$(id -u)/com.neuromcp.zombie-cleanup`);
 console.log(`\nLogs:\n  ~/.claude/logs/claude-zombie-cleanup.log`);
 console.log(`  ~/.neuromcp/zombie-cleanup.{out,err}.log`);
-console.log(`\nTo uninstall:\n  npx neuromcp-enable-zombie-cleanup --uninstall`);
+console.log(`\nTo uninstall:\n  npx --package=neuromcp neuromcp-enable-zombie-cleanup --uninstall`);

@@ -15,13 +15,13 @@
  *   5. Print a summary + "restart your client(s)" instruction.
  *
  * Usage:
- *   npx neuromcp-init                          # auto-detect clients
- *   npx neuromcp-init --client cursor          # explicit client
- *   npx neuromcp-init --client all             # all known clients
- *   npx neuromcp-init --dry-run                # show what would be written
- *   npx neuromcp-init --yes                    # overwrite an existing neuromcp entry
+ *   npx --package=neuromcp neuromcp-init                          # auto-detect clients
+ *   npx --package=neuromcp neuromcp-init --client cursor          # explicit client
+ *   npx --package=neuromcp neuromcp-init --client all             # all known clients
+ *   npx --package=neuromcp neuromcp-init --dry-run                # show what would be written
+ *   npx --package=neuromcp neuromcp-init --yes                    # overwrite an existing neuromcp entry
  *
- * On problems: npx neuromcp-doctor
+ * On problems: npx --package=neuromcp neuromcp-doctor
  */
 
 import {
@@ -508,7 +508,7 @@ Options:
   --yes, -y         overwrite an existing neuromcp entry
   --help, -h        this message
 
-On problems: npx neuromcp-doctor
+On problems: npx --package=neuromcp neuromcp-doctor
 `);
 }
 
@@ -596,7 +596,7 @@ async function main() {
     } catch (err) {
       failures++;
       console.error(`  ✗ wiki init failed: ${err instanceof Error ? err.message : String(err)}`);
-      console.error('    Run it manually later: npx neuromcp-init-wiki');
+      console.error('    Run it manually later: npx --package=neuromcp neuromcp-init-wiki');
     }
   }
 
@@ -628,7 +628,7 @@ async function main() {
       console.log('   Restart your client(s) (Claude Desktop / Claude Code / Cursor / Windsurf) to pick up the config.');
     }
   }
-  console.log('   Problems? Run: npx neuromcp-doctor\n');
+  console.log('   Problems? Run: npx --package=neuromcp neuromcp-doctor\n');
 
   process.exit(failures > 0 ? 1 : 0);
 }

@@ -10,8 +10,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [18, 20, 22]
+        # Match the package engines floor; Node 18 is unsupported.
+        node-version: [20, 22]
 
     steps:
       - uses: actions/checkout@v4
@@ -22,13 +24,24 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
+      # The restore check verifies socket ownership via lsof and fails closed without it.
+      - name: Ensure socket ownership test tooling
+        run: |
+          if ! command -v lsof >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends lsof
+          fi
+          command -v lsof
+
       - name: Install dependencies
         run: npm ci
 
-      # Lint output is Node-version independent, and ESLint 10 does not
-      # support Node 18 (its stylish formatter needs util.styleText, so it
-      # crashes the moment there is any output to print). Run once, on the
-      # newest matrix entry.
+      # Plan v4.1 §0.G: every CI run, forks included, needs no secret. The full gate (maintainer token list) runs
+      # before every release in npm-publish.yml and mcp-registry-publish.yml.
+      - name: Generic product gate (no-personal-defaults:portable)
+        run: npm run no-personal-defaults:portable
+
+      # Type check once, on the newest matrix entry.
       - name: Type check
         if: matrix.node-version == 22
         run: npm run lint
@@ -47,7 +60,7 @@ jobs:
       # sprint1 Q6: only run coverage on the latest Node — instrumentation
       # adds overhead and varies between v8 versions. Other matrix entries
       # run plain tests for compatibility checking.
-      - name: Run tests (Node 18, 20)
+      - name: Run tests (Node 20)
         if: matrix.node-version != 22
         run: npm test
 
@@ -65,3 +78,22 @@ jobs:
           path: coverage/
           retention-days: 14
 
+  npm-package:
+    name: npm package on ${{ matrix.os }} (Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      # Don't download a model in the checkout. The packed consumer must fetch it.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run test:package

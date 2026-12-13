@@ -15,7 +15,9 @@
  *   node scripts/backfill-verbatim.mjs --dry-run
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
@@ -30,6 +32,27 @@ for (let i = 0; i < args.length; i++) {
   if (args[i] === '--limit') opts.limit = parseInt(args[++i], 10);
   else if (args[i] === '--since') opts.since = args[++i];
   else if (args[i] === '--dry-run') opts.dryRun = true;
+}
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// 0.1a (plan v4.1): consolidation, reprocess, migration and backfill share one kernel lock. A writing run holds it
+// only through with-consolidation-lock.py: NEUROMCP_LOCK_FD counts only when the wrapper confirms (--check-fd) that
+// this descriptor is the lock file and holds the lock; otherwise the run re-executes itself under the wrapper. A
+// held lock exits 3 without writing anything.
+function holdsConsolidationLock(python, wrapper) {
+  const fd = process.env.NEUROMCP_LOCK_FD;
+  if (!fd || !/^\d{1,4}$/.test(fd)) return false;
+  const stdio = Array.from({ length: Number(fd) + 1 }, () => 'ignore');
+  stdio[Number(fd)] = Number(fd);
+  return spawnSync(python, [wrapper, '--check-fd', fd], { stdio }).status === 0;
+}
+if (!opts.dryRun) {
+  const python = process.env.NEUROMCP_PYTHON || 'python3';
+  const wrapper = join(__dirname, 'with-consolidation-lock.py');
+  if (!holdsConsolidationLock(python, wrapper)) {
+    const r = spawnSync(python, [wrapper, process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NEUROMCP_LOCK_FD: '' } });
+    process.exit(r.status ?? 1);
+  }
 }
 
 if (!existsSync(DB_PATH)) {

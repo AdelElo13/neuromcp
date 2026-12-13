@@ -178,7 +178,10 @@ export function createRestRequestHandler(
     // Health endpoint
     if (url.pathname === '/health' && req.method === 'GET') {
       res.writeHead(200, jsonHeaders());
-      res.end(JSON.stringify({ status: 'ok', version: pkg.version }));
+      // Optional per-run endpoint identity for isolated test/restore runs (NEUROMCP_HEALTH_NONCE):
+      // a caller that spawned this daemon can prove it talks to its own process. Only a hex nonce is echoed.
+      const nonce = process.env['NEUROMCP_HEALTH_NONCE'];
+      res.end(JSON.stringify({ status: 'ok', version: pkg.version, ...(nonce !== undefined && /^[0-9a-f]{16,64}$/.test(nonce) ? { nonce } : {}) }));
       return;
     }
 

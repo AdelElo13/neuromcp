@@ -13,9 +13,9 @@
  * only writes what changed.
  *
  * Usage:
- *   npx neuromcp-index-wiki              # index all, skip unchanged
- *   npx neuromcp-index-wiki --rebuild    # wipe all wiki memories first
- *   npx neuromcp-index-wiki --dry-run    # show what would be indexed
+ *   npx --package=neuromcp neuromcp-index-wiki              # index all, skip unchanged
+ *   npx --package=neuromcp neuromcp-index-wiki --rebuild    # wipe all wiki memories first
+ *   npx --package=neuromcp neuromcp-index-wiki --dry-run    # show what would be indexed
  */
 
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
@@ -106,7 +106,7 @@ function generateId() {
 // ─── main ───────────────────────────────────────────────────────────────
 if (!existsSync(DB_PATH)) {
   console.error(`  ✗ database not found: ${DB_PATH}`);
-  console.error('    Run `npx neuromcp-init-wiki` first (creates DB) and start neuromcp once.');
+  console.error('    Run `npx --package=neuromcp neuromcp-init-wiki` first (creates DB) and start neuromcp once.');
   process.exit(1);
 }
 if (!existsSync(WIKI_DIR)) {

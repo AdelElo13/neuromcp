@@ -5,6 +5,8 @@ export default defineConfig({
     globals: true,
     testTimeout: 30_000,
     pool: 'forks',
+    // phase 0.1 T1: each worker gets its own NEUROMCP_STATE_DIR, never the live ~/.neuromcp
+    setupFiles: ['tests/setup/isolated-state-dir.ts'],
     // sprint1: coverage reporting — lcov for Codecov/sonar, text for local eye.
     // Thresholds are a soft floor reflecting today's estate so CI turns red
     // only on a genuine regression, not on day 1. Raise after sprint2.

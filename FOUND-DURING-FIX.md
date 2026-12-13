@@ -126,8 +126,8 @@ The summarizer prompt instructs Claude to *"Cover: version changes, bugs (root c
 
 The auditor (`scripts/consolidate-sessions.py:171+`, `audit_summary()`) is strict — it verifies every claim traces back to a quoted line in the source sessions. Sample rejections from the 2026-05-16 02:19 launchd run, captured in `~/.neuromcp/consolidation.log`:
 
-- `Verascripta batch 1/2 REJECTED — Last commit date (30 apr) ... not mentioned in source sessions`
-- `Verascripta batch 2/2 REJECTED — scripts/run-tests.sh does not appear in FILES MODIFIED across any of the 4 source sessions`
+- `project-b batch 1/2 REJECTED — Last commit date (30 apr) ... not mentioned in source sessions`
+- `project-b batch 2/2 REJECTED — scripts/run-tests.sh does not appear in FILES MODIFIED across any of the 4 source sessions`
 - `home batch 1/1 REJECTED — Summary invents causal mechanisms (Supabase re-triggering telegram) ... not present in session logs`
 - `neuromcp batch 1/1 REJECTED — Summary conflates Telegram questions with invented technical explanations`
 
@@ -284,7 +284,7 @@ batch as pending. But the script does not re-attempt the summary on a fresh
 blocks all forward progress for that project until human intervention.
 
 **Observed in the wild:**
-- 2026-05-27 10:00 — `csm-staging batch 1/1 rejected — AUDIT UNAVAILABLE`
+- 2026-05-27 10:00 — `staging batch 1/1 rejected — AUDIT UNAVAILABLE`
   (timeout). Sat in review-queue 24h until next run, which got further but
   rejected on different grounds.
 - 2026-06-07 03:31 — `home batch 1/1 rejected — Summary claims '4 sessions'

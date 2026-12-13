@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { assertFullGateBeforePublish } from '../helpers/workflow-gate.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -51,5 +52,12 @@ describe('mcp-registry-publish workflow — npm propagation race', () => {
     // A retry loop: some for/while iterating with a sleep between attempts.
     expect(verify).toMatch(/for\s+\w+\s+in|while\s+/);
     expect(verify).toMatch(/sleep\s+/);
+  });
+});
+
+describe('mcp-registry-publish workflow — release gate', () => {
+  it('runs the full no-personal-defaults gate before logging in and publishing', () => {
+    assertFullGateBeforePublish(workflow, /mcp-publisher publish/);
+    expect(workflow.search(/no-personal-defaults:full/)).toBeLessThan(workflow.search(/mcp-publisher login/));
   });
 });

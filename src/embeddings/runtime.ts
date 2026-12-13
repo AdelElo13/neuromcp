@@ -101,7 +101,7 @@ export function degradedNotice(embedder: EmbeddingProvider): string | null {
     'neuromcp is running in DEGRADED mode: vector search is disabled and new memories are stored ' +
     'without embeddings (they are queued for backfill_embeddings). Full-text search still works. ' +
     `Reason: ${(embedder as DegradedEmbeddingProvider).reason} ` +
-    'Recovery: run `npx neuromcp-doctor check` for the exact steps.'
+    'Recovery: run `npx --package=neuromcp neuromcp-doctor check` for the exact steps.'
   );
 }
 
@@ -321,7 +321,7 @@ function degrade(
       '  │  b) rebuild the index for the new provider:\n' +
       '  │       npx neuromcp-reembed            # dry run on a COPY\n' +
       '  │       npx neuromcp-reembed --apply    # swap it in (keeps a backup)\n' +
-      '  │  Details: npx neuromcp-doctor check\n' +
+      '  │  Details: npx --package=neuromcp neuromcp-doctor check\n' +
       '  └─────────────────────────────────────────────────────────────────\n\n',
   );
   return {
