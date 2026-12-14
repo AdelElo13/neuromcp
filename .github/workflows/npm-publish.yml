@@ -108,6 +108,8 @@ jobs:
     needs: [package, install]
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    # Above the 15 min registry-verification deadline, below a hung runner.
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -132,14 +134,27 @@ jobs:
           npm publish ./neuromcp.tgz --tag "$DIST_TAG"
           version="$(tar -xOzf neuromcp.tgz package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
           expected="sha512-$(openssl dgst -sha512 -binary neuromcp.tgz | openssl base64 -A)"
-          for attempt in 1 2 3 4 5 6; do
+          # --- registry verification ---
+          # npm needs minutes before a new version is visible: 1.0.0 took
+          # ~2 min, 1.0.1 ~4 min, so the old ~2 min of retries marked both
+          # successful publishes as failed. Poll until a deadline instead.
+          deadline="${NPM_VERIFY_DEADLINE_SECONDS:-900}"
+          interval="${NPM_VERIFY_INTERVAL_SECONDS:-20}"
+          start="$SECONDS"
+          while :; do
             observed="$(npm view "neuromcp@$version" dist.integrity --prefer-online 2>/dev/null || true)"
             tagged="$(npm view "neuromcp@$DIST_TAG" version --prefer-online 2>/dev/null || true)"
             if [[ "$observed" == "$expected" && "$tagged" == "$version" ]]; then
-              echo "Registry integrity and tag verified for neuromcp@$version"
+              echo "Registry integrity and tag verified for neuromcp@$version after $((SECONDS - start))s"
               exit 0
             fi
-            sleep "$((attempt * 5))"
+            if [[ -n "$observed" && "$observed" != "$expected" ]]; then
+              echo "Registry integrity for neuromcp@$version does not match the tested archive" >&2
+              exit 1
+            fi
+            (( SECONDS - start >= deadline )) && break
+            sleep "$interval"
           done
-          echo 'Publish submitted, but registry integrity/tag not yet verified' >&2
+          echo "Publish submitted, but registry integrity/tag not verified within ${deadline}s" >&2
+          # --- end registry verification ---
           exit 1
