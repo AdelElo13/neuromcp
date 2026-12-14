@@ -3,6 +3,23 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] — 2026-12-14
+
+**Upgrade:** after `npm i -g neuromcp@1.0.1` run `npx neuromcp-init-wiki`
+to update the health-check hook (an unmodified older copy is replaced with a
+backup; a copy you edited is only reported).
+
+### Fixed
+
+- **FIX: a working wiki was reported as broken.** The SessionStart health
+  check measured only the age of `wiki/index.md`, which consolidation never
+  rewrites — it appends to project pages. After two weeks every session
+  started with "Wiki index Nd stale — consolidation pipeline likely broken"
+  and DEGRADED, even though pages were updated that same day. Freshness is now
+  the newest page anywhere in the wiki (dot-directories such as `.git`
+  ignored), the message names that page, and `index.md` only has to exist.
+  Thresholds are unchanged.
+
 ## [1.0.0] — 2026-12-12
 
 **Upgrade:** after `npm i -g neuromcp@1.0.0` run `npx neuromcp-enable-consolidation`

@@ -8,7 +8,7 @@
  *
  * Checks:
  *  1. DB present + readable
- *  2. Wiki index freshness (warn >2d, fail >14d)
+ *  2. Wiki freshness: newest page anywhere in the wiki (warn >2d, fail >14d)
  *  3. Consolidation backlog (warn if >100 queued)
  *  4. Last consolidation result (fail if Done: 0/N)
  *  5. `claude -p` subprocess auth (fail on 401 / "Not logged in")
@@ -131,20 +131,47 @@ try {
 }
 
 // ─── 2. Wiki freshness ────────────────────────────────────────────────
-try {
-    const st = fs.statSync(WIKI_INDEX);
-    wikiAgeDays = Math.floor((NOW_MS - st.mtimeMs) / DAY_MS);
-    if (wikiAgeDays > 14) {
-        fail(`Wiki index ${wikiAgeDays}d stale — consolidation pipeline likely broken`);
-    } else if (wikiAgeDays > 7) {
-        warn(`Wiki index ${wikiAgeDays}d stale — recall will be thin in new sessions`);
-    } else if (wikiAgeDays > 2) {
-        warn(`Wiki index ${wikiAgeDays}d old`);
-    } else {
-        ok(`Wiki fresh (${wikiAgeDays}d)`);
+// Consolidation appends to project pages (projects/<name>.md, systems/…) and
+// never rewrites index.md, so index.md's age says nothing about whether the
+// pipeline runs. Freshness is the newest page anywhere in the wiki; index.md
+// itself only has to exist (it is what SessionStart injects).
+
+/** Newest mtime (ms) of any .md file under dir, skipping dot-directories. */
+function newestMarkdown(dir, depth = 0) {
+    let newest = { mtimeMs: 0, file: null };
+    if (depth > 4) return newest;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_err) { return newest; }
+    for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const full = path.join(dir, entry.name);
+        let candidate = null;
+        if (entry.isDirectory()) {
+            candidate = newestMarkdown(full, depth + 1);
+        } else if (entry.isFile() && entry.name.endsWith('.md')) {
+            try { candidate = { mtimeMs: fs.statSync(full).mtimeMs, file: full }; } catch (_err) { /* vanished */ }
+        }
+        if (candidate && candidate.mtimeMs > newest.mtimeMs) newest = candidate;
     }
-} catch (_err) {
+    return newest;
+}
+
+if (!fs.existsSync(WIKI_INDEX)) {
     fail(`Wiki index missing at ${WIKI_INDEX}`);
+} else {
+    const wikiDir = path.dirname(WIKI_INDEX);
+    const newest = newestMarkdown(wikiDir);
+    wikiAgeDays = Math.max(0, Math.floor((NOW_MS - newest.mtimeMs) / DAY_MS));
+    const where = newest.file ? path.relative(wikiDir, newest.file) : 'index.md';
+    if (wikiAgeDays > 14) {
+        fail(`Wiki not updated for ${wikiAgeDays}d (newest: ${where}) — consolidation pipeline likely broken`);
+    } else if (wikiAgeDays > 7) {
+        warn(`Wiki not updated for ${wikiAgeDays}d (newest: ${where}) — recall will be thin in new sessions`);
+    } else if (wikiAgeDays > 2) {
+        warn(`Wiki last updated ${wikiAgeDays}d ago (newest: ${where})`);
+    } else {
+        ok(`Wiki fresh (${wikiAgeDays}d, newest: ${where})`);
+    }
 }
 
 // ─── 3. Consolidation backlog ─────────────────────────────────────────
