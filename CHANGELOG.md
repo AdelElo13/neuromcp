@@ -3,6 +3,20 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.4] — 2026-12-22
+
+**Upgrade:** after `npm i -g neuromcp@1.0.4` run
+`npx neuromcp-enable-consolidation` (new consolidation script) and
+`npx neuromcp-init-wiki` (new persist hook).
+
+### Fixed
+
+- **FIX: system blocks with an id were still stored as the user's words.**
+  Newer Claude Code versions write `<system-reminder id="...">`; the filter
+  from 1.0.2 only knew the bare tag, so a subagent report became user
+  statements. Such a block now ends only at the closing tag with the same id,
+  whatever tags it quotes.
+
 ## [1.0.3] — 2026-12-22
 
 **Upgrade:** after `npm i -g neuromcp@1.0.3` run

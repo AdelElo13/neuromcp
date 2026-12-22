@@ -129,12 +129,21 @@ const CLI_COMMAND_ENVELOPE_RE = /^(?:<command-name>[^<]*<\/command-name>(?:\s*<c
 // characters). They are not the user's words, so they never reach the raw log; the text around them does.
 // Tags are balanced, because a block may quote another one. Returns null when the closing tags do not balance: where
 // the injected text ends cannot be told then, so the message is kept as context, never as the user's words.
+// Newer CLI versions put an id on both tags; such a block ends only at the closing tag with that same id.
 function stripSystemReminders(text) {
-  const tags = [...text.matchAll(/<(\/?)system-reminder>/g)];
+  const tags = [...text.matchAll(/<(\/?)system-reminder(\s[^<>]*)?>/g)];
   if (!tags.some((t) => t[1])) return text;
   let out = ""; let depth = 0; let at = 0;
-  for (const t of tags) {
-    if (t[1]) {
+  for (let i = 0; i < tags.length; i += 1) {
+    const t = tags[i];
+    const attrs = (t[2] || "").trim();
+    if (attrs && depth === 0 && !t[1]) {
+      const close = tags.findIndex((c, j) => j > i && c[1] && (c[2] || "").trim() === attrs);
+      if (close < 0) return null;
+      out += text.slice(at, t.index) + " ";
+      at = tags[close].index + tags[close][0].length;
+      i = close;
+    } else if (t[1]) {
       depth -= 1;
       if (depth < 0) return null;
       if (depth === 0) at = t.index + t[0].length;

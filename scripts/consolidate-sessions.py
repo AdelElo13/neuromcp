@@ -552,19 +552,31 @@ def hook_meta_lines(data: bytes) -> set[int]:
 
 
 # The CLI injects these blocks into the user's own message; raw logs written before 1.0.2 still contain them.
-_REMINDER_TAG_RE = re.compile(r"<(/?)system-reminder>")
+# Newer CLI versions put an id on both tags: <system-reminder id="x"> ... </system-reminder id="x">.
+_REMINDER_TAG_RE = re.compile(r"<(/?)system-reminder(\s[^<>]*)?>")
 
 
 def system_reminder_spans(text: str) -> list[tuple[int, int]] | None:
     """The outermost <system-reminder> blocks of `text`, tags balanced (a block may quote another one). None = there are
     closing tags that do not balance, so where the injected text ends cannot be told: nothing of it may count as the
-    user's words. An opening tag without any closing tag is just text."""
+    user's words. An opening tag without any closing tag is just text. A block with an id ends only at the closing tag
+    with that same id: whatever tags it quotes in between are its own text."""
     tags = list(_REMINDER_TAG_RE.finditer(text))
     if not any(t.group(1) for t in tags):
         return []
-    spans, depth, begin = [], 0, 0
-    for t in tags:
-        if t.group(1):
+    spans, depth, begin, i = [], 0, 0, 0
+    while i < len(tags):
+        t = tags[i]
+        i += 1
+        attrs = (t.group(2) or "").strip()
+        if attrs and depth == 0 and not t.group(1):
+            close = next((j for j in range(i, len(tags))
+                          if tags[j].group(1) and (tags[j].group(2) or "").strip() == attrs), None)
+            if close is None:
+                return None
+            spans.append((t.start(), tags[close].end()))
+            i = close + 1
+        elif t.group(1):
             depth -= 1
             if depth < 0:
                 return None
@@ -2100,7 +2112,7 @@ def _source_reminder_spans(data: bytes) -> tuple[tuple[int, int], ...]:
     size = lambda t: len(t.encode("utf-8", errors="surrogateescape"))
     spans, pos = [], 0
     for line in data.decode("utf-8", errors="surrogateescape").splitlines(keepends=True):
-        if "system-reminder>" in line:
+        if "system-reminder" in line:
             found = system_reminder_spans(line)
             spans += [(pos + size(line[:a]), pos + size(line[:b]))
                       for a, b in ([(0, len(line.rstrip("\r\n")))] if found is None else found)]
