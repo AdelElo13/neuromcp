@@ -2090,11 +2090,39 @@ def source_view(data: bytes, start: int, end: int) -> str:
 _GIT_VIEW_BYTES: dict[str, bytes] = {}  # Presentation only: never add identities/anchors to SOURCE_BYTES.
 
 
+INJECTED_MARK = "[injected system text omitted]"
+
+
+@lru_cache(maxsize=8)
+def _source_reminder_spans(data: bytes) -> tuple[tuple[int, int], ...]:
+    """Byte ranges of the CLI's <system-reminder> blocks per line (as user_utterances() reads them); the whole line when
+    its tags do not balance. Computed on whole lines, so a block split over two chunks is still recognised."""
+    size = lambda t: len(t.encode("utf-8", errors="surrogateescape"))
+    spans, pos = [], 0
+    for line in data.decode("utf-8", errors="surrogateescape").splitlines(keepends=True):
+        if "system-reminder>" in line:
+            found = system_reminder_spans(line)
+            spans += [(pos + size(line[:a]), pos + size(line[:b]))
+                      for a, b in ([(0, len(line.rstrip("\r\n")))] if found is None else found)]
+        pos += size(line)
+    return tuple(spans)
+
+
 def fragment_view(fragment: dict) -> str:
+    """What a model reads of a fragment. In the user's own messages injected system text (project instructions, tool
+    notes: often 80k+ characters) is only named: shown in full it was summarised as the user's work, and an auditor
+    that found it uncovered blocked the window. Coordinates and hashes keep referring to the unchanged bytes."""
     data = (_GIT_VIEW_BYTES.get(fragment["source"]) if fragment["session"] == "git-history"
             else SOURCE_BYTES.get((fragment["session"], fragment["source"])))
-    return (source_view(data, fragment["start"], fragment["end"]).strip() if data is not None
-            else outbound_redact(fragment["text"]))
+    if data is None:
+        return outbound_redact(fragment["text"])
+    out, at, end = [], fragment["start"], fragment["end"]
+    for left, right in _source_reminder_spans(data) if fragment.get("speaker") in ("user", "system") else ():
+        if right <= at or left >= end:
+            continue
+        out += [source_view(data, at, max(at, left)), INJECTED_MARK]
+        at = min(end, right)
+    return ("".join(out) + source_view(data, at, end)).strip()
 
 
 def statement_quote_view(record: dict, field: str) -> str:
@@ -4790,6 +4818,13 @@ def omission_text(o: dict) -> str:
     return f"{o['what']} ({', '.join(o['fragments'])})"
 
 
+LAST_INVALID_VERDICT = [""]    # why parse_item_verdicts() last returned None (for the diagnostic; never model text)
+
+
+def _invalid_verdict(why: str) -> None:
+    LAST_INVALID_VERDICT[0] = why
+
+
 def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[str]],
                         need_complete: bool = False, window_ids: set[str] | None = None,
                         obligation_ids: list[str] | None = None,
@@ -4807,12 +4842,14 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
     try:
         obj = json.loads(text, object_pairs_hook=_no_duplicate_keys)
     except (json.JSONDecodeError, TypeError, _DuplicateKey):
-        return None
+        return _invalid_verdict("not one JSON object")
     allowed_top = {"items", "complete", "omitted"} if need_complete else {"items"}
     if need_complete and obligation_ids:
         allowed_top = allowed_top | {"obligations"}
+    elif need_complete and isinstance(obj, dict) and obj.get("obligations") in ({}, []):
+        obj = {k: v for k, v in obj.items() if k != "obligations"}   # nothing was open, and it says so
     if not isinstance(obj, dict) or not isinstance(obj.get("items"), list) or not set(obj) <= allowed_top:
-        return None
+        return _invalid_verdict("unknown or missing top-level key")
     # R12 (0.2 blocker a): the protocol named some things in two ways; an answer using the other, unambiguous name is
     # read as that name and recorded - never a guess. Everything else stays invalid.
     normalised: list[str] = []
@@ -4820,35 +4857,35 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
     out: dict[int, dict] = {}
     for v in obj["items"]:
         if not isinstance(v, dict) or not ITEM_VERDICT_REQUIRED <= set(v) or not set(v) <= ITEM_VERDICT_KEYS:
-            return None
+            return _invalid_verdict("item verdict with missing or unknown keys")
         if type(v["id"]) is not int or v["id"] in out:
-            return None
+            return _invalid_verdict("item id repeated or not a number")
         if not all(type(v[k]) is bool for k in ("supported", "speaker_ok", "atomic")):
-            return None
+            return _invalid_verdict("supported/speaker_ok/atomic not a boolean")
         dup = v["duplicate_of"]
         if isinstance(dup, str) and re.fullmatch(r"A\d+", dup) and f"accepted:{dup}" in candidates.get(v["id"], []):
             normalised.append(f'item {v["id"]}: duplicate_of "{dup}" is its NAMED candidate accepted:{dup}')
             dup = f"accepted:{dup}"
         if dup is not None and dup not in candidates.get(v["id"], []):
-            return None
+            return _invalid_verdict("duplicate_of names no offered candidate")
         if v["status_claim"] not in STATUS_CLAIMS or v["form"] not in ITEM_FORMS \
                 or ("reason" in v and not isinstance(v["reason"], str)):
-            return None
+            return _invalid_verdict("unknown status_claim or form")
         out[v["id"]] = {"supported": v["supported"], "speaker_ok": v["speaker_ok"], "atomic": v["atomic"],
                         "duplicate_of": dup, "status_claim": v["status_claim"], "form": v["form"],
                         "reason": str(v.get("reason") or "")[:300]}
     if set(out) != {it["n"] for it in items}:
-        return None
+        return _invalid_verdict("item ids do not match")
     window_verdict: dict = {}
     if need_complete:
         if type(obj.get("complete")) is not bool:
-            return None
+            return _invalid_verdict("complete is not a boolean")
         # R7-3 (Codex reviews of the design, v2 onwards): every omission names the WINDOW fragments it rests on - the
         # durable identity of open work; an omission without valid fragment ids, or "incomplete" naming nothing, makes
         # the verdict invalid (no-verdict path: nothing written, nothing lost).
         omitted = obj.get("omitted", [])
         if not isinstance(omitted, list):
-            return None
+            return _invalid_verdict("omitted is not a list")
         allowed = window_ids or set()
         kept_omitted = []
         not_feasible = []
@@ -4860,10 +4897,10 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
             if not isinstance(o, dict) or set(o) != {"fragments", "what"} or not isinstance(o["what"], str) \
                     or not o["what"].strip() or not isinstance(o["fragments"], list) or not o["fragments"] \
                     or not all(isinstance(f, str) for f in o["fragments"]):
-                return None
+                return _invalid_verdict("malformed omission")
             if infeasible_ids and set(o["fragments"]) & infeasible_ids and set(o["fragments"]) <= (infeasible_ids | (notwork_ids or set())):
                 if obj["complete"]:
-                    return None  # contradictory audit answers are never repaired into acceptance
+                    return _invalid_verdict("complete with a not_feasible omission")  # contradictory audit answers are never repaired into acceptance
                 not_feasible.append({**o, "status": "not_feasible"})
                 continue
             if notwork_ids:
@@ -4879,16 +4916,16 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
             if not isinstance(o, dict) or set(o) != {"fragments", "what"} or not isinstance(o["what"], str) \
                     or not o["what"].strip() or not isinstance(o["fragments"], list) or not o["fragments"] \
                     or not all(isinstance(f, str) and f in allowed for f in o["fragments"]):
-                return None
+                return _invalid_verdict("omission names an unknown fragment")
         if obj["complete"] and omitted:
-            return None                                    # "complete" with something omitted contradicts itself
+            return _invalid_verdict("complete with something omitted")                                    # "complete" with something omitted contradicts itself
         obs_raw = obj.get("obligations")
         open_obligation = isinstance(obs_raw, dict) and any(isinstance(v, dict) and v.get("status") == "open"
                                                             for v in obs_raw.values()) if obligation_ids else False
         if not obj["complete"] and not omitted and not open_obligation and not_feasible:
             obj["complete"] = True  # feasible-completeness only; exclusions remain explicit, never covered
         if not obj["complete"] and not omitted and not open_obligation:
-            return None                                    # incomplete must name what is missing (or an open obligation)
+            return _invalid_verdict("incomplete without naming what is missing")                                    # incomplete must name what is missing (or an open obligation)
         # Codex review b52f7db: every omission is kept in full (each becomes its own obligation); only presentation and
         # diagnostics are bounded (omission_text callers).
         window_verdict = {"complete": obj["complete"], "normalised": normalised, "not_feasible": not_feasible,
@@ -4898,7 +4935,7 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
             # with an open obligation contradicts itself
             obs = obj.get("obligations")
             if not isinstance(obs, dict) or set(obs) != set(obligation_ids):
-                return None
+                return _invalid_verdict("obligation ids do not match")
             for k, v in list(obs.items()):
                 # R12 a1: an ITEM id written as a digit string is that item (ACCEPTED keys are always "A<n>")
                 if isinstance(v, dict) and isinstance(v.get("items"), list):
@@ -4911,17 +4948,17 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
                     obs[k] = {**v, "items": refs}
             for v in obs.values():
                 if not isinstance(v, dict) or v.get("status") not in ("covered", "open"):
-                    return None
+                    return _invalid_verdict("obligation without a valid status")
                 if v["status"] == "open" and set(v) != {"status"}:
-                    return None
+                    return _invalid_verdict("open obligation with extra keys")
                 if v["status"] == "covered":
                     refs = v.get("items")
                     if set(v) != {"status", "items"} or not isinstance(refs, list) or not refs or not all(
                             (type(x) is int and x in item_ns) or (isinstance(x, str) and x in (accepted_keys or set()))
                             for x in refs):
-                        return None
+                        return _invalid_verdict("covered obligation without valid items")
             if obj["complete"] and any(v["status"] == "open" for v in obs.values()):
-                return None
+                return _invalid_verdict("complete with an open obligation")
             window_verdict["obligations"] = {k: dict(v) for k, v in obs.items()}
     return [out[it["n"]] for it in items], window_verdict
 
@@ -5005,7 +5042,7 @@ def audit_items(items: list[dict], frags: list[dict], named: list[dict],
                              "they count for completeness together with the ITEMs. The OBLIGATIONS block lists work found "
                              "missing earlier: for EACH id answer {\"status\": \"covered\", \"items\": [ITEM ids as numbers "
                              "and/or ACCEPTED keys such as \"A3\" that wholly cover it]} or {\"status\": \"open\"} in \"obligations\"; do not "
-                             "repeat an open obligation in \"omitted\". The GIVEN-UP block lists work given up after "
+                             "repeat an open obligation in \"omitted\". While any obligation is open, \"complete\" is false. The GIVEN-UP block lists work given up after "
                              "earlier follow-ups: it needs no coverage and is not an omission.")
     prompt = f"""You audit ITEMS of a wiki summary. Judge each ITEM against ONLY its own FRAGMENTS.
 
@@ -5031,7 +5068,7 @@ For every item answer {{"id": n, "supported": bool, "speaker_ok": bool, "atomic"
 - form: "claim" if the item states something as so; "question" if it reports a question; "request" if it reports a
   request, wish or instruction; "acknowledgement" if it reports an agreement such as "ok" or "keep it like that".
 {completeness}
-Answer: {{"items": [ ... one object per item ... ]{', "complete": bool, "omitted": [{"fragments": ["F.."], "what": "..."}]' if completeness else ''}{', "obligations": {"O-...": {...}}' if followup else ''}}}"""
+Answer: {{"items": [ ... one object per item ... ]{', "complete": bool, "omitted": [{"fragments": ["F.."], "what": "..."}]' if completeness else ''}{', "obligations": {"O-...": {...}}' if followup and followup["obligations"] else ''}}}"""
     # Same CLI handling and bounded diagnostics as the section audit (stage "audit").
     try:
         r = budgeted_run(["claude", "-p", "--no-session-persistence", *CLAUDE_ISOLATION_ARGS, "--model", AUDIT_MODEL,
@@ -5052,8 +5089,8 @@ Answer: {{"items": [ ... one object per item ... ]{', "complete": bool, "omitted
                                  obligation_ids=[o["id"] for o in followup["obligations"]] if followup and window_frags is not None else None,
                                  accepted_keys={a["key"] for a in followup["accepted"]} if followup else None)
     if parsed is None:
-        ref = record_diagnostic("audit", r.stdout, r.stderr, exit=r.returncode, verdict="invalid_items")
-        return None, f"AUDIT UNAVAILABLE — invalid item verdicts [{ref}]", {}
+        ref = record_diagnostic("audit", r.stdout, r.stderr, exit=r.returncode, verdict="invalid_items", why=LAST_INVALID_VERDICT[0])
+        return None, f"AUDIT UNAVAILABLE — invalid item verdicts: {LAST_INVALID_VERDICT[0]} [{ref}]", {}
     verdicts = [{**v, "offered": candidates.get(it["n"], [])} for v, it in zip(parsed[0], items)]
     parsed[1]["feasibility_exclusions"] = feasible_exclusion_records(window_frags or [])
     return verdicts, "ok", parsed[1]

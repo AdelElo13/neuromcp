@@ -101,18 +101,20 @@ export function executeConsolidationPlan(
     // 2. Decays
     for (const decay of plan.proposed_decays) {
       updateImportance.run(decay.new_importance, decay.id);
-
+      decayed++;
+    }
+    // One summary row per run. A row per memory per run (thousands a day, for
+    // a value that is recomputed anyway) made this log outgrow the memories.
+    if (decayed > 0) {
       logAction.run(
         randomBytes(16).toString('hex'),
         plan.operation_id,
         'decay',
-        JSON.stringify([decay.id]),
-        decay.id,
-        `importance ${decay.current_importance.toFixed(4)} -> ${decay.new_importance.toFixed(4)}`,
+        '[]',
+        null,
+        `importance decayed for ${decayed} memories`,
         plan.namespace,
       );
-
-      decayed++;
     }
 
     // 3. Prunes

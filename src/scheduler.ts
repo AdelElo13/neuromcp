@@ -7,7 +7,6 @@ import type { Metrics } from './observability/metrics.js';
 import { consolidate } from './tools/consolidate.js';
 import { compressMemories } from './consolidation/compress.js';
 import { mergeEntitiesInNamespace } from './consolidation/entity-merge.js';
-import { purgeTombstones } from './governance/tombstone.js';
 
 export interface SchedulerDeps {
   readonly db: Database.Database;
@@ -70,12 +69,6 @@ export function startScheduler(deps: SchedulerDeps): () => void {
       } catch (compressErr: unknown) {
         const msg = compressErr instanceof Error ? compressErr.message : String(compressErr);
         logger.warn('scheduler', 'Compression failed', { error: msg });
-      }
-
-      // Purge old tombstones
-      const purged = purgeTombstones(db, config.tombstoneTtlDays, logger, vecStore);
-      if (purged > 0) {
-        logger.info('scheduler', 'Tombstone purge complete', { purged });
       }
 
       // sprint4: cross-row entity dedup. Walks every namespace that has

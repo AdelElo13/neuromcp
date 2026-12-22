@@ -3,6 +3,42 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.3] — 2026-12-22
+
+**Upgrade:** after `npm i -g neuromcp@1.0.3` run
+`npx neuromcp-enable-consolidation` (new consolidation scripts) and
+`npx neuromcp-init-wiki` (new health check), and restart the daemon.
+
+### Fixed
+
+- **FIX: sessions stayed queued because valid audits were refused.** In a
+  follow-up without open obligations the prompt asked the auditor for an
+  `obligations` object that the parser then rejected, on every attempt. It is
+  no longer asked for, and an empty one is accepted. A rejection now records
+  its reason.
+- **FIX: injected system text in older logs was still summarised.** 1.0.2 kept
+  `<system-reminder>` blocks out of the stored statements, but the models still
+  read them, wrote wiki lines about them ("CLAUDE.md says ...") and refused
+  windows that did not cover them. They now see a short marker instead.
+- **FIX: failing sessions slid out of the 7-day window and stayed pending
+  forever.** The runner now looks back 30 days (`NEUROMCP_WINDOW_DAYS`), longer
+  than the retry budget of a failing batch.
+- **FIX: wiki rows were deleted and re-inserted every day.** `consolidate`
+  merged wiki sections as near-duplicates and the indexer put them back (~490
+  rows a day on one install). Wiki rows are no longer merged; the indexer owns
+  them.
+- **FIX: tombstones were never purged when auto-consolidation is off.** Only
+  the scheduler purged. A committed `consolidate` now deletes tombstones older
+  than `NEUROMCP_TOMBSTONE_TTL_DAYS` (default 30), as its description says.
+- **FIX: `consolidation_log` outgrew the memories.** Every run logged one row
+  per decayed memory (thousands a day). It now logs one row per run, and decay
+  rows older than the same TTL are deleted. Merge and prune rows are kept.
+- **FIX: the health check reported too many queued sessions.** It counted
+  sessions the consolidator had already settled as given up or empty.
+
+The database file does not shrink by itself after a purge; run `VACUUM` with the
+daemon stopped to return the space.
+
 ## [1.0.2] — 2026-12-22
 
 **Upgrade:** after `npm i -g neuromcp@1.0.2` run
