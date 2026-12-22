@@ -1,0 +1,88 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+/**
+ * Regression (2026-12-22): the CLI injects <system-reminder> blocks into the
+ * user's own message. Every quoted span in such a block became a "user
+ * statement" memory holding the WHOLE message (80k+ characters), so 36
+ * messages turned into ~2000 rows / 150 MB that recall then showed as things
+ * the user said. The same long texts never got a vector: neuromcp-embed read
+ * its stdin with readFileSync(0), which throws EAGAIN on a pipe being filled.
+ */
+const ROOT = path.join(__dirname, '..', '..');
+const REMINDER = '<system-reminder> Contents of CLAUDE.md: say "it works" only with "proof" </system-reminder>';
+
+describe('system-reminder blocks are not the user\'s words', () => {
+  let home: string;
+  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'nmcp-reminder-')); });
+  afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+
+  const run = (cmd: string, args: string[], input = '', env: Record<string, string> = {}) =>
+    spawnSync(cmd, args, { input, encoding: 'utf8', timeout: 20000, env: { ...process.env, HOME: home, ...env } });
+
+  const utterances = (log: string) => {
+    const code = `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("cs", ${JSON.stringify(path.join(ROOT, 'scripts', 'consolidate-sessions.py'))})
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+data = sys.stdin.buffer.read()
+us = m.user_utterances(data)
+print(json.dumps([{"u": u["utterance"], "q": [t for _, _, t in u["spans"]], "src": [data[a:b].decode() for a, b, _ in u["spans"]]} for u in us]))`;
+    const r = run('python3', ['-c', code], log);
+    expect(r.status, r.stderr).toBe(0);
+    return JSON.parse(r.stdout.trim().split('\n').at(-1) as string);
+  };
+
+  it('persist hook keeps the typed text and drops the injected block', () => {
+    const raw = path.join(home, '.neuromcp', 'raw', 'sessions');
+    fs.mkdirSync(raw, { recursive: true });
+    const transcript = path.join(home, 't.jsonl');
+    const user = (content: unknown) => JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n';
+    fs.writeFileSync(transcript,
+      user([{ type: 'text', text: REMINDER }, { type: 'text', text: 'maak de sticker groter' }]) + user(REMINDER));
+    const r = run('node', [path.join(ROOT, 'templates', 'hooks', 'neuromcp-persist.cjs')],
+      JSON.stringify({ session_id: '11111111-2222-3333-4444-555555555555', transcript_path: transcript, cwd: home }),
+      { CLAUDE_HOOK_EVENT: 'Stop' });
+    const files = fs.readdirSync(raw);
+    expect(files, r.stderr).toHaveLength(1);
+    const log = fs.readFileSync(path.join(raw, files[0] as string), 'utf8');
+    expect(log).toContain('User messages:\n- maak de sticker groter');
+    expect(log).not.toContain('system-reminder');
+  });
+
+  it('consolidator ignores blocks in existing raw logs and keeps byte offsets of real quotes', () => {
+    const out = utterances(`User messages:\n- ${REMINDER} café: noem het "blauwe versie" ${REMINDER}\n- ${REMINDER}\n- ok\n`);
+    expect(out).toEqual([
+      { u: 'café: noem het "blauwe versie"', q: ['blauwe versie'], src: ['blauwe versie'] },
+      { u: 'ok', q: [], src: [] },
+    ]);
+  });
+
+  it('leaves messages without a complete block unchanged', () => {
+    const out = utterances('User messages:\n- wat doet <system-reminder>  in "dit log"?\n');
+    expect(out).toEqual([{ u: 'wat doet <system-reminder>  in "dit log"?', q: ['dit log'], src: ['dit log'] }]);
+  });
+
+  it.each(['embed.mjs', 'query.mjs'])('%s reads long stdin completely', (bin) => {
+    const code = `
+import json, subprocess, sys
+r = subprocess.run(["node", sys.argv[1]], input=json.dumps({"id": "nope", "text": "x" * 200000, "query": "x" * 200000}), capture_output=True, text=True)
+print(r.stdout)`;
+    const r = run('python3', ['-c', code, path.join(ROOT, 'bin', bin)], '', { NEUROMCP_DB: path.join(home, 'none.db') });
+    expect(r.stdout).toMatch(/db (missing|not found)/);
+  });
+
+  it.skipIf(process.platform === 'win32' || spawnSync('jq', ['--version']).status !== 0)(
+    'zombie cleanup never moves a file that is already in its trash', () => {
+      const dir = path.join(home, 'Library', 'Application Support', 'Claude', 'claude-code-sessions', 'a', 'b');
+      const trash = path.join(dir, '.trash-zombies-20260912-140001');
+      fs.mkdirSync(trash, { recursive: true });
+      fs.writeFileSync(path.join(trash, 'local_x.json'), JSON.stringify({ createdAt: 1000, lastActivityAt: 1001 }));
+      const r = run('bash', [path.join(ROOT, 'templates', 'scripts', 'cleanup-claude-zombies.sh')]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fs.readdirSync(trash)).toEqual(['local_x.json']);
+    });
+});

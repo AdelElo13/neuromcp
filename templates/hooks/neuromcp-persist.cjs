@@ -125,6 +125,10 @@ function messageText(content) {
 // them keeps the message the user's) - the same rule as the consolidator's technical envelopes.
 const CLI_COMMAND_ENVELOPE_RE = /^(?:<command-name>[^<]*<\/command-name>(?:\s*<command-message>[^<]*<\/command-message>)?(?:\s*<command-args>[^<]*<\/command-args>)?|<local-command-(?:stdout|stderr)>[^<]*<\/local-command-(?:stdout|stderr)>)$/;
 
+// The CLI injects <system-reminder> blocks INTO the user's own message (project instructions, file notes: often 80k+
+// characters). They are not the user's words, so they never reach the raw log; the text around them does.
+const SYSTEM_REMINDER_RE = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+
 /** Summary of transcript bytes [startOffset, EOF). Returns null when unreadable. */
 function summarizeOwnTranscript(transcriptPath, startOffset) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
@@ -136,7 +140,7 @@ function summarizeOwnTranscript(transcriptPath, startOffset) {
       const role = e.message?.role ?? e.role ?? e.type;
       const content = e.message?.content ?? e.content;
       if (role === "user" && !e.isMeta) {
-        const text = messageText(content).replace(/\s+/g, " ").trim();
+        const text = messageText(content).replace(SYSTEM_REMINDER_RE, " ").replace(/\s+/g, " ").trim();
         // R11 (2b): a record the CLI generated (a compaction summary, transcript-only context) is not something the user
         // typed; it is kept as context under its own heading, never among the user's messages.
         // Keep the complete command envelope so downstream authority checks can classify it too.

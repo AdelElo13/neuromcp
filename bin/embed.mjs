@@ -17,7 +17,7 @@
  *    vec upsert. A failure rolls back cleanly.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,13 @@ process.on('uncaughtException', (err) => emit({ ok: false, reason: `uncaught: ${
 process.on('unhandledRejection', (err) => emit({ ok: false, reason: `unhandled: ${err?.message || err}` }));
 
 let input;
-try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); }
+try {
+  // Not readFileSync(0): on a pipe that is still being filled it throws EAGAIN,
+  // so every long text used to fail here as "bad stdin json".
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  input = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
 catch { emit({ ok: false, reason: 'bad stdin json' }); }
 
 const id = typeof input.id === 'string' ? input.id.trim() : '';

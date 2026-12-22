@@ -3,6 +3,31 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.2] — 2026-12-22
+
+**Upgrade:** after `npm i -g neuromcp@1.0.2` run
+`npx neuromcp-enable-consolidation` (new consolidation script) and
+`npx neuromcp-init-wiki` (new persist hook).
+
+### Fixed
+
+- **FIX: injected system text was stored as things the user said.** The CLI
+  puts `<system-reminder>` blocks inside the user's own message. The persist
+  hook copied them into the raw log, and the consolidator stored the whole
+  message (often 80k+ characters) once for every quoted span in such a block.
+  A few dozen messages became ~2000 `statement` memories and 150 MB, which
+  recall then returned. Complete blocks are now dropped by the hook, and the
+  consolidator ignores them in raw logs that already contain them; the text
+  the user typed around a block is kept. Rows stored earlier are not changed.
+- **FIX: long texts never got an embedding.** `neuromcp-embed` read stdin with
+  a call that fails with EAGAIN while the pipe is still being filled, reported
+  as "bad stdin json". It now reads until the end of the stream.
+  `neuromcp-query` had the same problem and silently searched for nothing;
+  with `--text` it no longer reads stdin at all.
+- **FIX: the optional macOS zombie-session cleanup got stuck on its own
+  trash.** It moved already trashed files again on every pass until the path
+  was too long, then failed each run before cleaning anything.
+
 ## [1.0.1] — 2026-12-14
 
 **Upgrade:** after `npm i -g neuromcp@1.0.1` run `npx neuromcp-init-wiki`

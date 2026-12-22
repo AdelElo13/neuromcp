@@ -551,11 +551,27 @@ def hook_meta_lines(data: bytes) -> set[int]:
 
 
 
+# The CLI injects these blocks into the user's own message; raw logs written before 1.0.2 still contain them.
+_SYSTEM_REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+
+
+def strip_system_reminders(text: str) -> str:
+    """`text` without complete <system-reminder> blocks (CLI-injected, never the user's words)."""
+    if not _SYSTEM_REMINDER_RE.search(text):
+        return text
+    return re.sub(r"[ \t]{2,}", " ", _SYSTEM_REMINDER_RE.sub(" ", text)).strip()
+
+
+def _mask_system_reminders(line: str) -> str:
+    """Same length as `line` (offsets stay valid); a block becomes newlines, which no quoted span can contain."""
+    return _SYSTEM_REMINDER_RE.sub(lambda m: "\n" * len(m.group(0)), line)
+
+
 def item_origin(text: str) -> str:
     """'system' (a technical envelope and nothing else), 'agent' (a cross-session message or a CLI compaction summary)
     or 'user'."""
-    t = text.strip()
-    if _TECHNICAL_ENVELOPE_RE.fullmatch(t):
+    t = strip_system_reminders(text).strip()
+    if (not t and text.strip()) or _TECHNICAL_ENVELOPE_RE.fullmatch(t):
         return "system"
     if _CROSS_SESSION_RE.match(t) or _COMPACTION_PREAMBLE_RE.match(t):
         return "agent"
@@ -642,9 +658,9 @@ def user_utterances(data: bytes, nonuser: list[tuple[int, str]] | None = None,
         if system is not None and line_is_system and bare.strip():
             system.add(pos)
         if part is not None and cur is not None:
-            cur["lines"].append(_dec(part))
+            cur["lines"].append(_dec(strip_system_reminders(part)))
             cur["end"] = pos + len(bare.encode("utf-8", errors="surrogateescape"))
-            for q in _QUOTE_RE.finditer(bare):
+            for q in _QUOTE_RE.finditer(_mask_system_reminders(bare)):
                 if q.start() < offset:
                     continue
                 group = 1 if q.group(1) is not None else 2
@@ -3329,7 +3345,8 @@ def utterance_view(st: dict) -> str:
             if a <= start < b and u == raw:
                 if not any(left < b and right > a for left, right in _source_secret_spans(data)):
                     return raw
-                return "\n".join(line.lstrip() for line in source_view(data, a, b).splitlines() if line.strip()).strip()
+                view = "\n".join(line.lstrip() for line in source_view(data, a, b).splitlines() if line.strip())
+                return strip_system_reminders(view).strip()
     return outbound_redact(raw)
 
 

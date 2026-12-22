@@ -18,7 +18,7 @@
  *   { "results": [{id, content, category, date, source, bm25, cosine, rrf}] }
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +37,14 @@ function argVal(flag, fallback) {
 
 // Accept either stdin JSON (preferred for hooks) or CLI flags.
 let input = {};
-if (!process.stdin.isTTY) {
-  try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { input = {}; }
+if (!process.stdin.isTTY && !args.includes('--text')) {
+  try {
+    // Not readFileSync(0): it throws EAGAIN on a pipe that is still being
+    // filled, which silently turned a long query into an empty one.
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    input = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch { input = {}; }
 }
 
 function parseIntBounded(value, { min, max, name, fallback }) {
