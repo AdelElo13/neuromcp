@@ -4846,7 +4846,7 @@ def parse_item_verdicts(raw: str, items: list[dict], candidates: dict[int, list[
     allowed_top = {"items", "complete", "omitted"} if need_complete else {"items"}
     if need_complete and obligation_ids:
         allowed_top = allowed_top | {"obligations"}
-    elif need_complete and isinstance(obj, dict) and obj.get("obligations") == {}:
+    elif need_complete and isinstance(obj, dict) and obj.get("obligations") in ({}, []):
         obj = {k: v for k, v in obj.items() if k != "obligations"}   # nothing was open, and it says so
     if not isinstance(obj, dict) or not isinstance(obj.get("items"), list) or not set(obj) <= allowed_top:
         return _invalid_verdict("unknown or missing top-level key")

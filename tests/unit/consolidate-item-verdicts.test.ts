@@ -36,8 +36,8 @@ print(json.dumps({"complete": r[1]["complete"] if r else None, "omitted": r[1]["
 }
 
 describe('consolidate-sessions.py parse_item_verdicts', () => {
-  it('accepts an empty obligations object when nothing was open', () => {
-    expect(parse({ obligations: {} })).toEqual({ complete: true, omitted: [], why: null });
+  it.each([[{}], [[]]])('accepts empty obligations (%j) when nothing was open', (obligations) => {
+    expect(parse({ obligations })).toEqual({ complete: true, omitted: [], why: null });
   });
 
   it('keeps real omissions, and keeps the answer incomplete', () => {
@@ -48,6 +48,7 @@ describe('consolidate-sessions.py parse_item_verdicts', () => {
 
   it.each([
     ['obligations that were never asked for', { obligations: { 'O-1': { status: 'open' } } }, [], 'unknown or missing top-level key'],
+    ['a list where obligations are open', { obligations: [] }, ['O-1'], 'obligation ids do not match'],
     ['no answer for an open obligation', { obligations: {} }, ['O-1'], 'obligation ids do not match'],
     ['incomplete without a reason', { complete: false }, [], 'incomplete without naming what is missing'],
     ['incomplete naming only NOT-WORK text', { complete: false, omitted: [{ fragments: ['F7'], what: 'x' }] }, [], 'incomplete without naming what is missing'],
