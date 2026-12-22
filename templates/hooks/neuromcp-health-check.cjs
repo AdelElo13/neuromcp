@@ -31,6 +31,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const { homedir } = require('node:os');
 const HOME = homedir();
@@ -178,13 +179,23 @@ if (!fs.existsSync(WIKI_INDEX)) {
 try {
     const all = fs.readdirSync(SESSIONS_DIR)
         .filter(f => f.endsWith('.md') && !f.includes('checkpoint'));
-    const total = all.length;
-    let done = 0;
+    let processed = new Set();
+    let status = {};
     try {
         const ledger = JSON.parse(fs.readFileSync(LEDGER, 'utf-8'));
-        done = Array.isArray(ledger.processed) ? ledger.processed.length : 0;
+        if (Array.isArray(ledger.processed)) processed = new Set(ledger.processed);
+        if (ledger.status && typeof ledger.status === 'object') status = ledger.status;
     } catch (_e) { /* ledger may not exist yet */ }
-    pendingSessions = Math.max(0, total - done);
+    // Same rule as the consolidator: a session with a final status (given up,
+    // empty, not routable) is not queued until its log changes.
+    const settled = (f) => {
+        const source = status[f] && status[f].source;
+        if (!source) return false;
+        try {
+            return crypto.createHash('sha256').update(fs.readFileSync(path.join(SESSIONS_DIR, f))).digest('hex') === source;
+        } catch (_e) { return false; }
+    };
+    pendingSessions = all.filter(f => !processed.has(f) && !settled(f)).length;
     if (pendingSessions > 100) {
         warn(`${pendingSessions} sessions queued for consolidation (large backlog)`);
     } else if (pendingSessions > 0) {

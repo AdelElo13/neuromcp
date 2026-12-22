@@ -102,6 +102,20 @@ export function purgeTombstones(
   return purged;
 }
 
+/**
+ * Delete decay rows older than ttlDays from consolidation_log. Merge, prune
+ * and tombstone rows are lineage and stay; a decay row only records a computed
+ * score that later runs have overwritten.
+ */
+export function purgeDecayLog(db: Database.Database, ttlDays: number, logger: Logger): number {
+  const cutoff = new Date(Date.now() - ttlDays * 86_400_000).toISOString();
+  const purged = db
+    .prepare("DELETE FROM consolidation_log WHERE action = 'decay' AND created_at < ?")
+    .run(cutoff).changes;
+  if (purged > 0) logger.info('tombstone', `Purged ${purged} decay log rows`, { ttlDays, purged });
+  return purged;
+}
+
 /** Count soft-deleted memories. */
 export function countTombstones(db: Database.Database): number {
   const row = db.prepare('SELECT COUNT(*) as count FROM memories WHERE is_deleted = 1').get() as { count: number };

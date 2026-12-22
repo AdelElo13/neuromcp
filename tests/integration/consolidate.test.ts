@@ -163,4 +163,42 @@ describe('consolidate', () => {
       .get() as { cnt: number };
     expect(logs.cnt).toBeGreaterThanOrEqual(1);
   });
+
+  const commit = (options: Record<string, unknown> = {}) => consolidate(
+    { commit: true, ...options }, ctx.db, ctx.vecStore, ctx.embedder, ctx.config, ctx.logger, ctx.metrics);
+  const count = (sql: string) => (ctx.db.prepare(sql).get() as { c: number }).c;
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+  it('logs one decay row per run, not one per memory', () => {
+    for (let i = 0; i < 5; i++) {
+      insertTestMemory(ctx, { content: `old ${i}`, importance: 0.8, created_at: daysAgo(20) });
+    }
+    commit({ decay_lambda: 0.05 });
+    const logs = ctx.db.prepare("SELECT reason FROM consolidation_log WHERE action = 'decay'").all();
+    expect(logs).toEqual([{ reason: 'importance decayed for 5 memories' }]);
+  });
+
+  it('commit purges expired tombstones and old decay rows, and keeps recent ones and lineage', () => {
+    insertTestMemory(ctx, { content: 'gone', is_deleted: 1, tombstoned_at: daysAgo(31) });
+    insertTestMemory(ctx, { content: 'recent', is_deleted: 1, tombstoned_at: daysAgo(5) });
+    const log = ctx.db.prepare(
+      'INSERT INTO consolidation_log (id, operation_id, action, created_at) VALUES (?, ?, ?, ?)');
+    log.run('a', 'op', 'decay', daysAgo(31));
+    log.run('b', 'op', 'decay', daysAgo(5));
+    log.run('c', 'op', 'merge', daysAgo(31));
+    commit();
+    expect(ctx.db.prepare('SELECT content FROM memories WHERE is_deleted = 1').all()).toEqual([{ content: 'recent' }]);
+    expect(ctx.db.prepare("SELECT id FROM consolidation_log WHERE operation_id = 'op' ORDER BY id").all())
+      .toEqual([{ id: 'b' }, { id: 'c' }]);
+  });
+
+  it('never merges wiki rows: the indexer owns them and would insert them again', () => {
+    const vector = new Float32Array(ctx.embedder.dimensions).fill(1 / Math.sqrt(ctx.embedder.dimensions));
+    for (const [content, source] of [['w1', 'wiki'], ['w2', 'wiki'], ['f1', 'auto'], ['f2', 'auto']] as const) {
+      ctx.vecStore.upsert(insertTestMemory(ctx, { content, source }), vector);
+    }
+    commit();
+    expect(count("SELECT COUNT(*) c FROM memories WHERE is_deleted = 0 AND source = 'wiki'")).toBe(2);
+    expect(count("SELECT COUNT(*) c FROM memories WHERE is_deleted = 0 AND source = 'auto'")).toBe(1);
+  });
 });

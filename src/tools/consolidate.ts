@@ -7,6 +7,7 @@ import type { NeuromcpConfig } from '../config.js';
 import type { ConsolidationPlan, ConsolidationResult } from '../types.js';
 import { createConsolidationPlan } from '../consolidation/planner.js';
 import { executeConsolidationPlan } from '../consolidation/executor.js';
+import { purgeDecayLog, purgeTombstones } from '../governance/tombstone.js';
 
 export interface ConsolidateInput {
   readonly namespace?: string;
@@ -47,5 +48,9 @@ export function consolidate(
   }
 
   const result = executeConsolidationPlan(plan, db, vecStore, logger, metrics);
+  // Here and not only in the scheduler: with auto-consolidation off (the
+  // default for a daemon driven by a scheduled task) nothing else ever purged.
+  purgeTombstones(db, config.tombstoneTtlDays, logger, vecStore);
+  purgeDecayLog(db, config.tombstoneTtlDays, logger);
   return { type: 'result', result };
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -82,5 +83,24 @@ describe('neuromcp-health-check wiki freshness', () => {
     const r = run();
     expect(r.stdout).toMatch(/Wiki index missing at/);
     expect(r.status).not.toBe(0);
+  });
+
+  it('counts only sessions the consolidator would still process', () => {
+    write('index.md', 0);
+    const sessions = path.join(home, '.neuromcp', 'raw', 'sessions');
+    fs.mkdirSync(sessions, { recursive: true });
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    for (const name of ['done.md', 'open.md', 'given-up.md', 'changed.md', '2026-checkpoint.md']) {
+      fs.writeFileSync(path.join(sessions, name), name);
+    }
+    fs.writeFileSync(path.join(home, '.neuromcp', 'consolidation-ledger.json'), JSON.stringify({
+      processed: ['done.md', 'deleted-long-ago.md'],
+      status: {
+        'given-up.md': { state: 'incomplete', source: sha('given-up.md') },
+        'changed.md': { state: 'incomplete', source: sha('older bytes') },
+      },
+    }));
+    // open.md and changed.md; a processed log that no longer exists does not hide one of them.
+    expect(run().stdout).toMatch(/2 queued\)/);
   });
 });

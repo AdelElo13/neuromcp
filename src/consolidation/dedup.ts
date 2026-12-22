@@ -25,9 +25,12 @@ export function findDuplicates(
   // break. Restrict candidate selection to currently-valid rows.
   const validity = currentValiditySql(new Date().toISOString());
 
+  // Rows with source 'wiki' mirror the wiki pages and belong to index-wiki:
+  // merging one away only makes the next index run insert it again (seen in
+  // the wild: ~490 rows tombstoned and re-inserted every day, for months).
   const rows = db
     .prepare(
-      `SELECT id, content, tags, importance, effective_importance, source_trust FROM memories WHERE is_deleted = 0 AND ${nsClause} AND (${validity.clause})`,
+      `SELECT id, content, tags, importance, effective_importance, source_trust FROM memories WHERE is_deleted = 0 AND source != 'wiki' AND ${nsClause} AND (${validity.clause})`,
     )
     .all(...nsParams, ...validity.params) as Array<{
     id: string;
@@ -79,7 +82,7 @@ export function findDuplicates(
       // Verify the neighbor is active and in the same namespace
       const neighborRow = db
         .prepare(
-          `SELECT id, content, tags, importance, effective_importance, source_trust FROM memories WHERE id = ? AND is_deleted = 0 AND (${validity.clause})`,
+          `SELECT id, content, tags, importance, effective_importance, source_trust FROM memories WHERE id = ? AND is_deleted = 0 AND source != 'wiki' AND (${validity.clause})`,
         )
         .get(neighbor.id, ...validity.params) as
         | {
