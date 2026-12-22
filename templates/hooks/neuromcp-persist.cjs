@@ -159,7 +159,8 @@ function summarizeOwnTranscript(transcriptPath, startOffset) {
       if (role === "user" && !e.isMeta) {
         const full = messageText(content);
         const typed = stripSystemReminders(full);
-        const text = (typed ?? full).replace(/\s+/g, " ").trim();
+        // Every separator Python's splitlines() knows, so one message stays one line for the consolidator.
+        const text = (typed ?? full).replace(/[\s\x1c-\x1e\x85]+/g, " ").trim();
         // R11 (2b): a record the CLI generated (a compaction summary, transcript-only context) is not something the user
         // typed; it is kept as context under its own heading, never among the user's messages.
         // Keep the complete command envelope so downstream authority checks can classify it too.

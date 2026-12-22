@@ -3372,16 +3372,19 @@ def utterance_view(st: dict) -> str:
             if a <= start < b and u == raw:
                 if not any(left < b and right > a for left, right in _source_secret_spans(data)):
                     return raw
-                # Blocks are located on the ORIGINAL bytes: the secret mask could swallow a closing tag.
-                source = data[a:b].decode("utf-8", errors="surrogateescape")
-                view, at = [], 0
-                for s, e in [*(system_reminder_spans(source) or []), (len(source), len(source))]:
-                    left = a + len(source[:at].encode("utf-8", errors="surrogateescape"))
-                    right = a + len(source[:s].encode("utf-8", errors="surrogateescape"))
-                    view.append(source_view(data, left, right))
-                    at = e
-                return "\n".join(line.strip() if len(view) > 1 else line.lstrip()
-                                 for line in " ".join(view).splitlines() if line.strip()).strip()
+                # Blocks are located on the ORIGINAL bytes (the secret mask could swallow a closing tag) and line by
+                # line, exactly as user_utterances() does, so both agree on where a block ends.
+                out, pos = [], a
+                for line in data[a:b].decode("utf-8", errors="surrogateescape").splitlines(keepends=True):
+                    size = lambda t: len(t.encode("utf-8", errors="surrogateescape"))
+                    spans = system_reminder_spans(line)
+                    if spans is not None:                        # None: nothing on this line counts as the user's
+                        edges = [0, *(x for span in spans for x in span), len(line)]
+                        shown = " ".join(source_view(data, pos + size(line[:s]), pos + size(line[:e])).strip("\r\n")
+                                         for s, e in zip(edges[::2], edges[1::2]))
+                        out.append(shown.strip() if spans else shown.lstrip())
+                    pos += size(line)
+                return "\n".join(t for t in out if t.strip()).strip()
     return outbound_redact(raw)
 
 
