@@ -551,11 +551,54 @@ def hook_meta_lines(data: bytes) -> set[int]:
 
 
 
+# The CLI injects these blocks into the user's own message; raw logs written before 1.0.2 still contain them.
+_REMINDER_TAG_RE = re.compile(r"<(/?)system-reminder>")
+
+
+def system_reminder_spans(text: str) -> list[tuple[int, int]] | None:
+    """The outermost <system-reminder> blocks of `text`, tags balanced (a block may quote another one). None = there are
+    closing tags that do not balance, so where the injected text ends cannot be told: nothing of it may count as the
+    user's words. An opening tag without any closing tag is just text."""
+    tags = list(_REMINDER_TAG_RE.finditer(text))
+    if not any(t.group(1) for t in tags):
+        return []
+    spans, depth, begin = [], 0, 0
+    for t in tags:
+        if t.group(1):
+            depth -= 1
+            if depth < 0:
+                return None
+            if depth == 0:
+                spans.append((begin, t.end()))
+        else:
+            begin = t.start() if depth == 0 else begin
+            depth += 1
+    return spans if depth == 0 else None
+
+
+def strip_system_reminders(text: str) -> str:
+    """`text` without its injected blocks (never the user's words); empty when their end cannot be told."""
+    spans = system_reminder_spans(text)
+    if spans is None:
+        return ""
+    if not spans:
+        return text
+    edges = [0, *(x for span in spans for x in span), len(text)]
+    return re.sub(r"[ \t]{2,}", " ", " ".join(text[a:b] for a, b in zip(edges[::2], edges[1::2]))).strip()
+
+
+def _mask_system_reminders(line: str) -> str:
+    """Same length as `line` (offsets stay valid); a block becomes newlines, which no quoted span can contain."""
+    for a, b in system_reminder_spans(line) or []:
+        line = line[:a] + "\n" * (b - a) + line[b:]
+    return line
+
+
 def item_origin(text: str) -> str:
     """'system' (a technical envelope and nothing else), 'agent' (a cross-session message or a CLI compaction summary)
     or 'user'."""
-    t = text.strip()
-    if _TECHNICAL_ENVELOPE_RE.fullmatch(t):
+    t = strip_system_reminders(text).strip()
+    if (not t and text.strip()) or _TECHNICAL_ENVELOPE_RE.fullmatch(t):
         return "system"
     if _CROSS_SESSION_RE.match(t) or _COMPACTION_PREAMBLE_RE.match(t):
         return "agent"
@@ -642,9 +685,9 @@ def user_utterances(data: bytes, nonuser: list[tuple[int, str]] | None = None,
         if system is not None and line_is_system and bare.strip():
             system.add(pos)
         if part is not None and cur is not None:
-            cur["lines"].append(_dec(part))
+            cur["lines"].append(_dec(strip_system_reminders(part)))
             cur["end"] = pos + len(bare.encode("utf-8", errors="surrogateescape"))
-            for q in _QUOTE_RE.finditer(bare):
+            for q in _QUOTE_RE.finditer(_mask_system_reminders(bare)):
                 if q.start() < offset:
                     continue
                 group = 1 if q.group(1) is not None else 2
@@ -3329,7 +3372,19 @@ def utterance_view(st: dict) -> str:
             if a <= start < b and u == raw:
                 if not any(left < b and right > a for left, right in _source_secret_spans(data)):
                     return raw
-                return "\n".join(line.lstrip() for line in source_view(data, a, b).splitlines() if line.strip()).strip()
+                # Blocks are located on the ORIGINAL bytes (the secret mask could swallow a closing tag) and line by
+                # line, exactly as user_utterances() does, so both agree on where a block ends.
+                out, pos = [], a
+                for line in data[a:b].decode("utf-8", errors="surrogateescape").splitlines(keepends=True):
+                    size = lambda t: len(t.encode("utf-8", errors="surrogateescape"))
+                    spans = system_reminder_spans(line)
+                    if spans is not None:                        # None: nothing on this line counts as the user's
+                        edges = [0, *(x for span in spans for x in span), len(line)]
+                        shown = " ".join(source_view(data, pos + size(line[:s]), pos + size(line[:e])).strip("\r\n")
+                                         for s, e in zip(edges[::2], edges[1::2]))
+                        out.append(shown.strip() if spans else shown.lstrip())
+                    pos += size(line)
+                return "\n".join(t for t in out if t.strip()).strip()
     return outbound_redact(raw)
 
 

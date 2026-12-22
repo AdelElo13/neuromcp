@@ -125,6 +125,27 @@ function messageText(content) {
 // them keeps the message the user's) - the same rule as the consolidator's technical envelopes.
 const CLI_COMMAND_ENVELOPE_RE = /^(?:<command-name>[^<]*<\/command-name>(?:\s*<command-message>[^<]*<\/command-message>)?(?:\s*<command-args>[^<]*<\/command-args>)?|<local-command-(?:stdout|stderr)>[^<]*<\/local-command-(?:stdout|stderr)>)$/;
 
+// The CLI injects <system-reminder> blocks INTO the user's own message (project instructions, file notes: often 80k+
+// characters). They are not the user's words, so they never reach the raw log; the text around them does.
+// Tags are balanced, because a block may quote another one. Returns null when the closing tags do not balance: where
+// the injected text ends cannot be told then, so the message is kept as context, never as the user's words.
+function stripSystemReminders(text) {
+  const tags = [...text.matchAll(/<(\/?)system-reminder>/g)];
+  if (!tags.some((t) => t[1])) return text;
+  let out = ""; let depth = 0; let at = 0;
+  for (const t of tags) {
+    if (t[1]) {
+      depth -= 1;
+      if (depth < 0) return null;
+      if (depth === 0) at = t.index + t[0].length;
+    } else {
+      if (depth === 0) out += text.slice(at, t.index) + " ";
+      depth += 1;
+    }
+  }
+  return depth === 0 ? out + text.slice(at) : null;
+}
+
 /** Summary of transcript bytes [startOffset, EOF). Returns null when unreadable. */
 function summarizeOwnTranscript(transcriptPath, startOffset) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
@@ -136,11 +157,14 @@ function summarizeOwnTranscript(transcriptPath, startOffset) {
       const role = e.message?.role ?? e.role ?? e.type;
       const content = e.message?.content ?? e.content;
       if (role === "user" && !e.isMeta) {
-        const text = messageText(content).replace(/\s+/g, " ").trim();
+        const full = messageText(content);
+        const typed = stripSystemReminders(full);
+        // Every separator Python's splitlines() knows, so one message stays one line for the consolidator.
+        const text = (typed ?? full).replace(/[\s\x1c-\x1e\x85]+/g, " ").trim();
         // R11 (2b): a record the CLI generated (a compaction summary, transcript-only context) is not something the user
         // typed; it is kept as context under its own heading, never among the user's messages.
         // Keep the complete command envelope so downstream authority checks can classify it too.
-        const cli = e.isCompactSummary === true || e.isVisibleInTranscriptOnly === true || CLI_COMMAND_ENVELOPE_RE.test(text);
+        const cli = typed === null || e.isCompactSummary === true || e.isVisibleInTranscriptOnly === true || CLI_COMMAND_ENVELOPE_RE.test(text);
         const list = cli ? out.cliContext : out.userMessages;
         // This raw log is source evidence, not a preview. Keep every message in this Stop segment.
         if (text) list.push(text);

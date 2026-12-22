@@ -76,7 +76,7 @@ while IFS= read -r -d '' file; do
     fi
     REAPED=$((REAPED + 1))
   fi
-done < <(find "$SESSIONS_ROOT" -type f -name 'local_*.json' -print0 2>/dev/null)
+done < <(find "$SESSIONS_ROOT" -type f -name 'local_*.json' -not -path '*/.trash-zombies-*' -print0 2>/dev/null)
 
 # Garbage-collect old .trash-zombies-* directories
 GC=0
