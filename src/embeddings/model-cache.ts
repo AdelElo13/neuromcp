@@ -85,37 +85,57 @@ export function downloadsDisabled(env: NodeJS.ProcessEnv = process.env): boolean
   return env['NEUROMCP_DISABLE_MODEL_DOWNLOAD'] === '1';
 }
 
-/**
- * Download the model into `targetDir` (atomically: temp file + rename, so a
- * killed download never leaves a truncated model behind).
- */
-/** Hard deadline for the whole lazy download (fetch + body streaming). */
+/** Hard deadline for the whole download, retries included. */
 function downloadTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env['NEUROMCP_MODEL_DOWNLOAD_TIMEOUT_MS'];
   const n = raw === undefined ? NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 300_000;
 }
 
-export async function downloadModel(
-  targetDir: string,
-  deps: {
-    fetchImpl?: typeof fetch;
-    url?: string;
-    stderr?: { write: (s: string) => unknown };
-    /**
-     * Deadline for the WHOLE download. A hung mirror must not block a
-     * (possibly degraded) startup indefinitely — the abort surfaces as
-     * "this provider is not usable" instead. Default 5 min, override with
-     * NEUROMCP_MODEL_DOWNLOAD_TIMEOUT_MS.
-     */
-    timeoutMs?: number;
-  } = {},
-): Promise<string> {
+const RETRY_STATUS = new Set([408, 425, 429]);
+const LOCAL_ERRORS = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EISDIR', 'EDQUOT']);
+
+/** Retry-After is either seconds or an HTTP date. */
+function parseRetryAfter(value: string | null): number {
+  if (value === null || value.trim() === '') return 0;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
+export interface DownloadDeps {
+  fetchImpl?: typeof fetch;
+  url?: string;
+  stderr?: { write: (s: string) => unknown };
+  sleep?: (ms: number) => Promise<unknown>;
+  /**
+   * Deadline for the WHOLE download, retries included. Default 5 min,
+   * override with NEUROMCP_MODEL_DOWNLOAD_TIMEOUT_MS.
+   */
+  timeoutMs?: number;
+  /** Drop a connection that delivers nothing for this long (default 30 s). */
+  stallMs?: number;
+  attempts?: number;
+  baseDelayMs?: number;
+}
+
+/**
+ * Download the model into `targetDir` (atomically: temp file + rename, so a
+ * killed download never leaves a truncated model behind). Rate limits, server
+ * errors, dropped and stalled connections are retried with backoff.
+ * scripts/fetch-model-file.mjs has the same rules for the install scripts,
+ * which run without a build.
+ */
+export async function downloadModel(targetDir: string, deps: DownloadDeps = {}): Promise<string> {
   const {
     fetchImpl = fetch,
     url = MODEL_URL,
     stderr = process.stderr,
+    sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
     timeoutMs = downloadTimeoutMs(),
+    stallMs = 30_000,
+    attempts = 5,
+    baseDelayMs = 2_000,
   } = deps;
   const target = resolve(targetDir, MODEL_FILENAME);
   mkdirSync(targetDir, { recursive: true });
@@ -125,30 +145,84 @@ export async function downloadModel(
       `[neuromcp] This happens once. Set NEUROMCP_DISABLE_MODEL_DOWNLOAD=1 to forbid it.\n`,
   );
 
-  const signal = AbortSignal.timeout(timeoutMs);
-  const response = await fetchImpl(url, { signal });
-  if (!response.ok || response.body === null) {
-    throw new Error(`model download failed: HTTP ${response.status}`);
-  }
-
+  const deadline = Date.now() + timeoutMs;
   const tmp = `${target}.part-${process.pid}`;
-  try {
-    await pipeline(
-      Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
-      createWriteStream(tmp),
-      { signal },
-    );
-    renameSync(tmp, target);
-  } catch (err) {
+  for (let attempt = 1; ; attempt++) {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    // Re-armed on every chunk: a connection that goes quiet is dropped, a slow one is not.
+    const arm = (): void => {
+      clearTimeout(timer);
+      const left = Math.max(1, deadline - Date.now());
+      timer = setTimeout(
+        () =>
+          controller.abort(
+            new Error(
+              left <= stallMs ? 'download aborted: deadline reached' : 'download aborted: connection stalled',
+            ),
+          ),
+        Math.min(stallMs, left),
+      );
+    };
+    let retryable = true;
+    let retryAfterMs = 0;
     try {
-      unlinkSync(tmp);
-    } catch {
-      /* best effort */
+      arm();
+      const response = await fetchImpl(url, { signal: controller.signal });
+      if (!response.ok || response.body === null) {
+        retryable = response.ok || RETRY_STATUS.has(response.status) || response.status >= 500;
+        retryAfterMs = parseRetryAfter(response.headers?.get('retry-after') ?? null);
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const expected = response.headers?.get('content-encoding')
+        ? NaN
+        : Number(response.headers?.get('content-length') ?? NaN);
+      let received = 0;
+      await pipeline(
+        Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
+        async function* (source: AsyncIterable<Uint8Array>) {
+          for await (const chunk of source) {
+            received += chunk.length;
+            arm();
+            yield chunk;
+          }
+        },
+        createWriteStream(tmp),
+        { signal: controller.signal },
+      );
+      if (Number.isFinite(expected) && received !== expected) {
+        throw new Error(`incomplete download: ${received} of ${expected} bytes`);
+      }
+      renameSync(tmp, target);
+      stderr.write(`[neuromcp] Model ready: ${target}\n`);
+      return target;
+    } catch (err) {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        /* never written */
+      }
+      // Another neuromcp process may have finished the same download first.
+      if (existsSync(target)) return target;
+      const cause: unknown = controller.signal.aborted ? controller.signal.reason : err;
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const code = (cause as { code?: string } | null)?.code ?? '';
+      const delay = Math.max(baseDelayMs * 2 ** (attempt - 1), retryAfterMs);
+      const giveUp =
+        !retryable || LOCAL_ERRORS.has(code) || attempt >= attempts || Date.now() + delay >= deadline;
+      if (giveUp) {
+        throw new Error(`model download failed after ${attempt} attempt(s): ${message}`, { cause: err });
+      }
+      stderr.write(
+        `[neuromcp] Model download attempt ${attempt} failed (${message}); retrying in ${Math.ceil(delay / 1000)}s.\n`,
+      );
+      clearTimeout(timer);
+      await sleep(delay);
+    } finally {
+      clearTimeout(timer);
     }
-    throw err;
   }
-  stderr.write(`[neuromcp] Model ready: ${target}\n`);
-  return target;
 }
 
 /**
@@ -164,9 +238,7 @@ export async function ensureModel(
     env?: NodeJS.ProcessEnv;
     home?: string;
     cwd?: string;
-    fetchImpl?: typeof fetch;
-    stderr?: { write: (s: string) => unknown };
-  } = {},
+  } & DownloadDeps = {},
 ): Promise<string | null> {
   const { env = process.env, home = homedir(), stderr = process.stderr } = deps;
   const found = findModel(moduleDir, deps);

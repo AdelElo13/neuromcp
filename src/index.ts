@@ -7,6 +7,8 @@ import { openDatabase } from './storage/database.js';
 import { runMigrations } from './storage/migrations.js';
 import { SqliteVecStore } from './vectors/sqlite-vec.js';
 import { resolveEmbeddingRuntime } from './embeddings/runtime.js';
+import { PendingOnnxProvider } from './embeddings/pending-onnx.js';
+import { backfillEmbeddings } from './tools/backfill.js';
 import { createRerankProvider } from './rerank/factory.js';
 import { createServer } from './server.js';
 import { startScheduler } from './scheduler.js';
@@ -34,11 +36,19 @@ async function main(): Promise<void> {
   // exists in this database: prefer the provider that matches it, retry a
   // briefly-unavailable one, and fall back to a degraded (FTS-only) start
   // instead of refusing to boot. See embeddings/runtime.ts.
-  const { embedder } = await resolveEmbeddingRuntime(db, config, logger);
+  const { embedder } = await resolveEmbeddingRuntime(db, config, logger, { deferModelDownload: true });
 
   // Initialize vector store
   const vecStore = new SqliteVecStore(embedder.dimensions);
   vecStore.initialize(db);
+  // Memories stored while the model was still downloading get their vector now.
+  if (embedder instanceof PendingOnnxProvider) {
+    void embedder.whenReady().then(() => backfillEmbeddings(db, vecStore, embedder, logger, metrics)).catch((err: unknown) => {
+      logger.error('embeddings', 'Backfill after the model download failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
 
   // Optional cross-encoder reranker (v0.26). null on default 'none'.
   const reranker = await createRerankProvider(config, logger);

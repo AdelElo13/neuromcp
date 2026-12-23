@@ -10,10 +10,10 @@ RUN npm ci
 
 # Download ONNX model at build time
 COPY scripts/ ./scripts/
+COPY bin/ ./bin/
 RUN node scripts/download-model.mjs || true
 
 COPY dist/ ./dist/
-COPY bin/ ./bin/
 
 ENV NODE_ENV=production
 

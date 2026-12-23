@@ -31,6 +31,8 @@ import { openDatabase } from './storage/database.js';
 import { runMigrations } from './storage/migrations.js';
 import { SqliteVecStore } from './vectors/sqlite-vec.js';
 import { resolveEmbeddingRuntime } from './embeddings/runtime.js';
+import { PendingOnnxProvider } from './embeddings/pending-onnx.js';
+import { backfillEmbeddings } from './tools/backfill.js';
 import { createRerankProvider } from './rerank/factory.js';
 import { createServer } from './server.js';
 import { startScheduler } from './scheduler.js';
@@ -81,9 +83,17 @@ export async function runDaemon(handoff?: DaemonBootstrapHandoff): Promise<void>
   // Index-aware provider resolution: matches the existing vector index,
   // retries a briefly-down provider, and degrades to FTS-only instead of
   // killing the daemon on a dimension mismatch (embeddings/runtime.ts).
-  const { embedder } = await resolveEmbeddingRuntime(db, config, logger);
+  const { embedder } = await resolveEmbeddingRuntime(db, config, logger, { deferModelDownload: true });
   const vecStore = new SqliteVecStore(embedder.dimensions);
   vecStore.initialize(db);
+  // Memories stored while the model was still downloading get their vector now.
+  if (embedder instanceof PendingOnnxProvider) {
+    void embedder.whenReady().then(() => backfillEmbeddings(db, vecStore, embedder, logger, metrics)).catch((err: unknown) => {
+      logger.error('embeddings', 'Backfill after the model download failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
   const reranker = await createRerankProvider(config, logger);
 
   const deps: McpHttpDaemonDeps = { db, vecStore, embedder, config, logger, metrics, reranker };

@@ -2,6 +2,7 @@ import type { NeuromcpConfig } from '../config.js';
 import type { Logger } from '../observability/logger.js';
 import type { EmbeddingProvider } from './types.js';
 import { OnnxEmbeddingProvider } from './onnx.js';
+import { PendingOnnxProvider } from './pending-onnx.js';
 import { OllamaEmbeddingProvider } from './ollama.js';
 import { OpenAIEmbeddingProvider } from './openai.js';
 
@@ -37,6 +38,8 @@ export interface SelectProviderOptions {
    * provider was one step further down.
    */
   readonly requireModel?: string;
+  /** Return ONNX right away when only its model file is missing, and download that in the background. */
+  readonly deferModelDownload?: boolean;
 }
 
 export type AcceptVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -203,6 +206,10 @@ export async function selectEmbeddingProvider(
       });
       return { provider: null, rejected, explicitError: null };
     }
+    if (options.deferModelDownload === true && PendingOnnxProvider.needed()) {
+      logger.warn('embeddings', 'ONNX model missing — starting now, downloading it in the background');
+      return { provider: new PendingOnnxProvider(logger), rejected, explicitError: null };
+    }
     const onnx = new OnnxEmbeddingProvider();
     if (await onnx.isAvailable()) {
       if (accept(onnx)) {
@@ -234,8 +241,9 @@ export async function selectEmbeddingProvider(
 export async function createEmbeddingProvider(
   config: NeuromcpConfig,
   logger: Logger,
+  options: SelectProviderOptions = {},
 ): Promise<EmbeddingProvider> {
-  const { provider, explicitError } = await selectEmbeddingProvider(config, logger);
+  const { provider, explicitError } = await selectEmbeddingProvider(config, logger, options);
   if (provider !== null) return provider;
   if (explicitError !== null) throw new Error(explicitError);
   throw new Error(
