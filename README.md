@@ -815,7 +815,9 @@ If you already installed with scripts off, reinstall as above (a bare
 `npm rebuild` in a global prefix does not reliably produce the binding).
 
 The ~33 MB ONNX model is fetched at postinstall on a best-effort basis. If it is
-missing, the runtime can fetch it on first use into `~/.neuromcp/models`.
+missing, the server starts anyway and fetches it in the background into
+`~/.neuromcp/models`, retrying when the download fails. Until then search is
+full-text only.
 `NEUROMCP_DISABLE_MODEL_DOWNLOAD=1` disables **runtime** download only.
 See [local-only operation](#local-only-operation) for offline usage.
 

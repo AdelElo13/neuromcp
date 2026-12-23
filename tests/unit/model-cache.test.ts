@@ -95,14 +95,14 @@ describe('model-cache', () => {
   it('never leaves a truncated model behind when the download fails', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 503, body: null });
     const dir = join(home, 'models');
-    await expect(downloadModel(dir, { fetchImpl, stderr: { write: () => true } })).rejects.toThrow(/503/);
+    await expect(downloadModel(dir, { fetchImpl, sleep: async () => undefined, stderr: { write: () => true } })).rejects.toThrow(/503/);
     expect(existsSync(join(dir, MODEL_FILENAME))).toBe(false);
   });
 
   it('ensureModel swallows a failed download (the provider just stays unavailable)', async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('ENOTFOUND huggingface.co'));
     const stderr = { out: '', write(s: string) { this.out += s; return true; } };
-    const result = await ensureModel('/pkg/dist', { env: {}, home, cwd: '/nowhere', fetchImpl, stderr });
+    const result = await ensureModel('/pkg/dist', { env: {}, home, cwd: '/nowhere', fetchImpl, sleep: async () => undefined, stderr });
     expect(result).toBeNull();
     expect(stderr.out).toMatch(/ENOTFOUND/);
   });

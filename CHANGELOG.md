@@ -3,6 +3,25 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.5] — 2026-12-23
+
+**Upgrade:** `npm i -g neuromcp@1.0.5` and restart the client or daemon.
+
+### Fixed
+
+- **FIX: one failed model download left a new install without a server.** The
+  ~33 MB ONNX fallback model was fetched with a single attempt. HTTP 429, server
+  errors, and connections that break off or go quiet are now retried with
+  backoff, honouring `Retry-After`, within the existing 5-minute deadline. The
+  postinstall script and `neuromcp-download-model` follow the same rules.
+- **FIX: the server waited for that download before answering its client**, so a
+  slow mirror ran into the client's connect timeout. The server now starts at
+  once and downloads in the background. Until the model is ready,
+  `memory_stats` reports `degraded`, full-text search works, and new memories
+  are stored without a vector; they get one as soon as the model has loaded.
+  With `NEUROMCP_STRICT_EMBEDDINGS=1` the server still waits, and with
+  `NEUROMCP_DISABLE_MODEL_DOWNLOAD=1` a missing model is still an error.
+
 ## [1.0.4] — 2026-12-22
 
 **Upgrade:** after `npm i -g neuromcp@1.0.4` run

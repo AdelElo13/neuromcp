@@ -1,7 +1,6 @@
-import { mkdirSync, existsSync, createWriteStream } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { fetchModelFile } from './fetch-model-file.mjs';
 
 const MODEL_URL =
   'https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/main/onnx/model_quantized.onnx';
@@ -21,27 +20,7 @@ async function main(): Promise<void> {
   process.stderr.write(`  Destination: ${MODEL_PATH}\n`);
 
   try {
-    const response = await fetch(MODEL_URL);
-
-    if (!response.ok) {
-      process.stderr.write(`Download failed: HTTP ${response.status} ${response.statusText}\n`);
-      return;
-    }
-
-    if (response.body === null) {
-      process.stderr.write('Download failed: empty response body\n');
-      return;
-    }
-
-    const contentLength = response.headers.get('content-length');
-    if (contentLength !== null) {
-      const sizeMb = (Number(contentLength) / (1024 * 1024)).toFixed(1);
-      process.stderr.write(`  Size: ${sizeMb} MB\n`);
-    }
-
-    const nodeStream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
-    const fileStream = createWriteStream(MODEL_PATH);
-    await pipeline(nodeStream, fileStream);
+    await fetchModelFile(MODEL_URL, MODEL_PATH);
 
     process.stderr.write('Download complete.\n');
   } catch (error: unknown) {

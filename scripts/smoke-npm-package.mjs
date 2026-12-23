@@ -115,7 +115,14 @@ try {
     const list = await first.listTools();
     assert(list.tools.some(tool => tool.name === 'search_memory'));
     const stats = z.object({ embeddings: z.object({ status: z.literal('ok'), vector_search: z.literal('enabled') }) });
-    stats.parse(await call(first, 'memory_stats', { namespace: 'package-smoke' }));
+    // The server starts before the model is there; vectors must work once it is.
+    const deadline = Date.now() + 6 * 60_000;
+    let current = await call(first, 'memory_stats', { namespace: 'package-smoke' });
+    while (!stats.safeParse(current).success && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 2_000));
+      current = await call(first, 'memory_stats', { namespace: 'package-smoke' });
+    }
+    stats.parse(current);
     const stored = await call(first, 'store_memory', { content, namespace: 'package-smoke', source: 'user' });
     storedId = z.object({ id: z.string().min(1) }).parse(stored).id;
   } finally { await first.close(); }

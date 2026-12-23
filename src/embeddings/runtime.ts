@@ -41,15 +41,9 @@ import {
   getStoredEmbeddingModels,
   validateEmbeddingCompatibility,
 } from './validate.js';
+import { EmbeddingsUnavailableError } from './unavailable.js';
 
-/** Thrown by the degraded provider. Callers treat it as "skip the vector". */
-export class EmbeddingsUnavailableError extends Error {
-  readonly code = 'EMBEDDINGS_UNAVAILABLE';
-  constructor(message: string) {
-    super(message);
-    this.name = 'EmbeddingsUnavailableError';
-  }
-}
+export { EmbeddingsUnavailableError };
 
 export function isEmbeddingsUnavailable(err: unknown): err is EmbeddingsUnavailableError {
   return err instanceof EmbeddingsUnavailableError;
@@ -166,6 +160,12 @@ export interface ResolveDeps {
   readonly select?: typeof selectEmbeddingProvider;
   /** Injectable strict-path factory for the fresh-database branch. */
   readonly create?: typeof createEmbeddingProvider;
+  /**
+   * Long-running servers only: do not hold up the start for a missing ONNX
+   * model, fetch it in the background (embeddings/pending-onnx.ts). Ignored
+   * with NEUROMCP_STRICT_EMBEDDINGS=1.
+   */
+  readonly deferModelDownload?: boolean;
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -194,11 +194,13 @@ export async function resolveEmbeddingRuntime(
   const baseDelayMs = deps.baseDelayMs ?? envInt(env, 'NEUROMCP_EMBEDDING_RETRY_BASE_MS', 500);
   const strict = env['NEUROMCP_STRICT_EMBEDDINGS'] === '1';
 
+  const deferModelDownload = deps.deferModelDownload === true && !strict;
+
   const indexDimension = getExistingVecDimension(db);
 
   // ── Case 1: no vector index yet. Nothing to be compatible with. ───────
   if (indexDimension === null) {
-    const embedder = await create(config, logger);
+    const embedder = await create(config, logger, { deferModelDownload });
     validateEmbeddingCompatibility(db, embedder, logger, env);
     return { embedder, mode: 'fresh', vectorEnabled: true, indexDimension: null, message: null };
   }
@@ -220,6 +222,7 @@ export async function resolveEmbeddingRuntime(
     const selection = await select(config, logger, {
       requireDimension: indexDimension,
       requireModel,
+      deferModelDownload,
     });
     rejected = selection.rejected;
     if (selection.provider !== null) {
