@@ -115,11 +115,15 @@ function projectOf(p) {
   const name = p.slice(i + prefix.length).split(/[\/\s"'`;&|)]/)[0];
   return name && !name.startsWith(".") ? name : null;
 }
-function messageText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.filter((x) => x && x.type === "text" && typeof x.text === "string").map((x) => x.text).join(" ");
+function textParts(content) {
+  if (typeof content === "string") return [content];
+  if (!Array.isArray(content)) return [];
+  return content.filter((x) => x && x.type === "text" && typeof x.text === "string").map((x) => x.text);
 }
+
+// The CLI's compaction summary. It can arrive without its own record or flags: as one text part of a message whose
+// other parts the user did type.
+const COMPACTION_SUMMARY_RE = /^\s*This session is being continued from a previous conversation that ran out of context\.\s+The summary below covers the earlier portion of the conversation\./;
 
 // R11 (2b): the CLI's slash-command envelope and local-command output, as a FULL match only (any human text around
 // them keeps the message the user's) - the same rule as the consolidator's technical envelopes.
@@ -166,7 +170,11 @@ function summarizeOwnTranscript(transcriptPath, startOffset) {
       const role = e.message?.role ?? e.role ?? e.type;
       const content = e.message?.content ?? e.content;
       if (role === "user" && !e.isMeta) {
-        const full = messageText(content);
+        const parts = textParts(content);
+        for (const summary of parts.filter((p) => COMPACTION_SUMMARY_RE.test(p))) {
+          out.cliContext.push((stripSystemReminders(summary) ?? summary).replace(/[\s\x1c-\x1e\x85]+/g, " ").trim());
+        }
+        const full = parts.filter((p) => !COMPACTION_SUMMARY_RE.test(p)).join(" ");
         const typed = stripSystemReminders(full);
         // Every separator Python's splitlines() knows, so one message stays one line for the consolidator.
         const text = (typed ?? full).replace(/[\s\x1c-\x1e\x85]+/g, " ").trim();

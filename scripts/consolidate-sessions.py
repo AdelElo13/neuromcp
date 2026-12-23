@@ -507,7 +507,7 @@ _CROSS_SESSION_RE = re.compile(r"(?:Another Claude session sent a message:\s*)?<
 # R11 (2b, Codex design v2): a compaction summary is CLI-generated context, never the user's words. The persist hook now
 # keeps such records out of "User messages" by their transcript flags; for older raw files (the flag is gone) the
 # conservative fallback recognises only the CLI's exact two-sentence preamble at the start of the item.
-_COMPACTION_PREAMBLE_RE = re.compile(r"This session is being continued from a previous conversation that ran out of context\. "
+_COMPACTION_PREAMBLE_RE = re.compile(r"This session is being continued from a previous conversation that ran out of context\.\s+"
                                      r"The summary below covers the earlier portion of the conversation\.")
 # one source line of a multi-line envelope: only envelope tags (review 5ea4c1e: continuation lines are judged one by one)
 _ENVELOPE_LINE_RE = re.compile(rf"(?:\s*(?:<task-notification>|</task-notification>|{_ENV_CHILD}))+\s*")
@@ -557,6 +557,30 @@ _REMINDER_TAG_RE = re.compile(r"<(/?)system-reminder(\s[^<>]*)?>")
 
 
 def system_reminder_spans(text: str) -> list[tuple[int, int]] | None:
+    """What the CLI added to the user's own text on this line: its <system-reminder> blocks (_reminder_block_spans) and a
+    compaction summary BEHIND typed text. The CLI can deliver a queued message and the summary as one message, and raw
+    logs before 1.0.6 hold them joined on one line; where the summary ends is not marked, so it runs to the end of the
+    line. A line that starts with the summary has no typed text: item_origin() makes that one an agent line."""
+    blocks = _reminder_block_spans(text)
+    for m in _COMPACTION_PREAMBLE_RE.finditer(text):
+        if any(a <= m.start() < b for a, b in blocks or []):
+            continue                                            # quoted inside an injected block
+        head = text[:m.start()]
+        before = _reminder_block_spans(head)
+        if before is None:
+            return None
+        edges = [0, *(x for span in before for x in span), len(head)]
+        typed = "".join(head[a:b] for a, b in zip(edges[::2], edges[1::2]))
+        if blocks is None and _REMINDER_TAG_RE.search(typed):
+            return None                                         # the summary may stand inside an unbalanced block
+        lead = _LIST_ITEM_RE.match(typed) or _USER_LINE_RE.match(typed)
+        if not typed[lead.end() if lead else 0:].strip():
+            return blocks
+        return [*before, (m.start(), len(text.rstrip("\r\n")))]
+    return blocks
+
+
+def _reminder_block_spans(text: str) -> list[tuple[int, int]] | None:
     """The outermost <system-reminder> blocks of `text`, tags balanced (a block may quote another one). None = there are
     closing tags that do not balance, so where the injected text ends cannot be told: nothing of it may count as the
     user's words. An opening tag without any closing tag is just text. A block with an id ends only at the closing tag
@@ -724,10 +748,12 @@ def window_statements(window: list["Chunk"]) -> list[dict]:
     belongs to exactly one window), in source order. `projects` = the session's named projects (from its snapshot)."""
     out: list[dict] = []
     for c in window:
+        ends = USER_UTTERANCE_ENDS.get((c.name, c.source), {})
         for start, end, text, utterance in USER_QUOTES.get((c.name, c.source), []):
             if c.start <= start < c.end:
                 out.append({"text": text, "utterance": utterance, "session": c.name, "source_sha256": c.source,
-                            "start": start, "end": end, "projects": SNAPSHOT_PROJECTS.get((c.name, c.source), [])})
+                            "start": start, "end": end, "projects": SNAPSHOT_PROJECTS.get((c.name, c.source), []),
+                            "message_start": next((a for a, b in ends.items() if a <= start < b), None)})
     return out
 
 
@@ -2107,12 +2133,12 @@ INJECTED_MARK = "[injected system text omitted]"
 
 @lru_cache(maxsize=8)
 def _source_reminder_spans(data: bytes) -> tuple[tuple[int, int], ...]:
-    """Byte ranges of the CLI's <system-reminder> blocks per line (as user_utterances() reads them); the whole line when
+    """Byte ranges of the CLI's injected text (system_reminder_spans) per line (as user_utterances() reads them); the whole line when
     its tags do not balance. Computed on whole lines, so a block split over two chunks is still recognised."""
     size = lambda t: len(t.encode("utf-8", errors="surrogateescape"))
     spans, pos = [], 0
     for line in data.decode("utf-8", errors="surrogateescape").splitlines(keepends=True):
-        if "system-reminder" in line:
+        if "system-reminder" in line or _COMPACTION_PREAMBLE_RE.search(line):
             found = system_reminder_spans(line)
             spans += [(pos + size(line[:a]), pos + size(line[:b]))
                       for a, b in ([(0, len(line.rstrip("\r\n")))] if found is None else found)]
@@ -3677,9 +3703,24 @@ def _source_date(session: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _same_message_row(db: sqlite3.Connection, st: dict, content: str) -> tuple[str, dict] | None:
+    """The row that already holds this very message, by its place in the source and never by its text alone: the same
+    words sent twice are two events. Also when the user deleted the row: it stays deleted. An intent written before
+    1.0.6 does not know the place and is stored per quote."""
+    if st.get("message_start") is None:
+        return None
+    for row_id, raw in db.execute("SELECT id, metadata FROM memories WHERE category = 'statement' AND content = ?", (content,)):
+        meta = json.loads(raw or "{}")
+        if meta.get("message_start") == st["message_start"] and meta.get("session") == st["session"] \
+                and meta.get("source_sha256") == st["source_sha256"]:
+            return row_id, meta
+    return None
+
+
 def persist_statements(statements: list[dict], project: str) -> int:
     """Store attributed user statements (category `statement`: what the user SAID, not a fact or a rule in force).
-    Identity = (session, source sha256, start, end); a replay stores nothing new. Strict: a failure raises
+    The memory is the whole message, so a message with several quoted spans is ONE row; its further spans are kept in
+    `quotes`. Identity = (session, source sha256, start, end); a replay stores nothing new. Strict: a failure raises
     FactWriteError so the intent stays open."""
     if not MEMORY_DB.exists():
         raise FactWriteError(f"memory database missing: {MEMORY_DB.name}")
@@ -3697,13 +3738,23 @@ def persist_statements(statements: list[dict], project: str) -> int:
                 continue
             raw_content = _statement_utterance(st)
             content = utterance_view(st)
+            same = _same_message_row(db, st, content)
+            if same is not None:
+                row_id, meta = same
+                known = [meta, *meta.get("quotes", [])]
+                if not any((k.get("start"), k.get("end")) == (st["start"], st["end"]) for k in known):
+                    meta["quotes"] = [*meta.get("quotes", []),
+                                      {"quote": statement_quote_view(st, "text"), "start": st["start"], "end": st["end"]}]
+                    db.execute("UPDATE memories SET metadata = ? WHERE id = ?", (json.dumps(meta), row_id))
+                continue
             memory_id = _memory_id(content)
             metadata = json.dumps({"speaker": "user", "quote": statement_quote_view(st, "text"),
                                    **({"redacted": True} if content != raw_content else {}), "kind": st.get("kind", "quote"),
                                    "session": st["session"],
                                    "source_sha256": st["source_sha256"],
                                    "projects": st.get("projects") or [],
-                                   "start": st["start"], "end": st["end"], "source_date": _source_date(st["session"]),
+                                   "start": st["start"], "end": st["end"], "message_start": st.get("message_start"),
+                                   "source_date": _source_date(st["session"]),
                                    "stored_at": datetime.now().isoformat()})
             db.execute(
                 """

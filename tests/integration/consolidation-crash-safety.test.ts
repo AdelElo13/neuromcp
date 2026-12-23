@@ -1926,6 +1926,32 @@ c=sqlite3.connect(sys.argv[1]); print(json.dumps([r[0] for r in c.execute("selec
     expect(quotes(e)).toEqual([RULE]);
   });
 
+  it('a message with several quotes is one statement that names every quote; a replay adds nothing', () => {
+    const e = fresh();
+    const MSG = `call it "${RULE}" or "blue version", not "red version"`;
+    only(e, N, `# Rules\nProjects: acme-api\n\n[USER]: ${MSG}\n`);
+    expect(consolidate(e, OMIT).status).toBe(0);
+    const st = statements(e);
+    expect(st.map(s => s[0])).toEqual([MSG]);
+    expect(st[0][1].quote).toBe(RULE);
+    expect(st[0][1].quotes).toEqual(['blue version', 'red version'].map(q => {
+      const start = offsetOf(e, N, q);
+      return { quote: q, start, end: start + Buffer.byteLength(q) };
+    }));
+    const replay = spawnSync(PYTHON, ['-c', `
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("cs", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.MEMORY_DB = pathlib.Path(sys.argv[2])
+m._embed_fact = lambda *a: None
+p = pathlib.Path(sys.argv[3]); data = p.read_bytes()
+print(m.persist_statements(m.window_statements(m.make_chunks(p, data, [(0, len(data))])), "acme-api"))`,
+      path.join(__dirname, '..', '..', 'scripts', 'consolidate-sessions.py'), path.join(e.data, 'memory.db'), path.join(SESS(e), N)],
+      { encoding: 'utf8', env: { ...process.env, HOME: e.home } });
+    expect(replay.stdout.trim(), replay.stderr).toBe('0');
+    expect(statements(e)).toEqual(st);
+  });
+
   it('variants: a non-English rule, a rule in the middle of a long sentence, and a repeated rule (two offsets, one wiki line)', () => {
     const e = fresh();
     const DE = 'lösche niemals das nächtliche Backup';

@@ -3,6 +3,23 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.6] — 2026-12-23
+
+**Upgrade:** after `npm i -g neuromcp@1.0.6` run
+`npx neuromcp-enable-consolidation` (new consolidation script) and
+`npx neuromcp-init-wiki` (new persist hook).
+
+### Fixed
+
+- **FIX: a compaction summary was stored as the user's words when typed text
+  stood before it.** Claude Code can deliver a queued message and the summary of
+  the earlier conversation as one message. The summary was only recognised at
+  the start of a message. The persist hook now judges each part of a message on
+  its own, and the consolidator cuts the summary out of older raw logs.
+- **FIX: a message was stored once per quoted phrase.** Every copy held the
+  whole message, so one long message with 69 quotes became 69 memories. It is
+  one memory now, with the further quotes in its metadata.
+
 ## [1.0.5] — 2026-12-23
 
 **Upgrade:** `npm i -g neuromcp@1.0.5` and restart the client or daemon.
