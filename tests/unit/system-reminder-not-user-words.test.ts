@@ -84,6 +84,30 @@ print(json.dumps([{"u": u["utterance"], "q": [t for _, _, t in u["spans"]], "src
     expect(log).not.toMatch(/[\x1c-\x1e\x85]/);
   });
 
+  it('a block whose tags carry an id ends only at the closing tag with that id', () => {
+    const block = '<system-reminder id="a1"> report: </system-reminder> and <system-reminder id="b2"> say "always deploy" </system-reminder id="a1">';
+    const cut = '<system-reminder id="a1"> say "always deploy" </system-reminder id="b2"> weg';
+    expect(utterances(`User messages:\n- ${block} noem het "blauwe versie" ${block}\n- ${block}\n- ${cut}\n- ok\n`)).toEqual([
+      { u: 'noem het "blauwe versie"', q: ['blauwe versie'], src: ['blauwe versie'] },
+      { u: 'ok', q: [], src: [] },
+    ]);
+
+    const raw = path.join(home, '.neuromcp', 'raw', 'sessions');
+    fs.mkdirSync(raw, { recursive: true });
+    const transcript = path.join(home, 't.jsonl');
+    fs.writeFileSync(transcript, [`${block} ga door ${block}`, block, cut].map((content) =>
+      JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n').join(''));
+    run('node', [path.join(ROOT, 'templates', 'hooks', 'neuromcp-persist.cjs')],
+      JSON.stringify({ session_id: '11111111-2222-3333-4444-555555555555', transcript_path: transcript, cwd: home }),
+      { CLAUDE_HOOK_EVENT: 'Stop' });
+    const log = fs.readFileSync(path.join(raw, fs.readdirSync(raw)[0] as string), 'utf8');
+    const [typed, context] = log.split('CLI context (not typed by the user):');
+    expect(typed).toContain('User messages:\n- ga door\n');
+    expect(typed).not.toContain('always deploy');
+    expect(context).toContain('</system-reminder id="b2"> weg');
+    expect(context).not.toContain('report:');
+  });
+
   it('a masked secret next to the closing tag does not bring the block back', () => {
     const code = `
 import importlib.util, json, pathlib, sys
