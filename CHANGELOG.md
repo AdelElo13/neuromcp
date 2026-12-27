@@ -3,6 +3,20 @@
 All notable changes to **neuromcp** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.7] — 2026-12-27
+
+**Upgrade:** after `npm i -g neuromcp@1.0.7` run
+`npx neuromcp-enable-consolidation` (new consolidation script).
+
+### Fixed
+
+- **FIX: a deleted fact could block its batch in every run.** The id of a fact
+  follows from its content, and a deleted row keeps its id until the purge after
+  30 days. When a batch still had to write that fact, it failed each time with
+  `UNIQUE constraint failed: memories.id` and its sessions stayed queued. The
+  fact now stays deleted, never replaces a live fact, and the rest of the batch
+  is written.
+
 ## [1.0.6] — 2026-12-23
 
 **Upgrade:** after `npm i -g neuromcp@1.0.6` run

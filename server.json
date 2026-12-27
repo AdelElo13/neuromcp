@@ -6,12 +6,12 @@
     "url": "https://github.com/AdelElo13/neuromcp",
     "source": "github"
   },
-  "version": "1.0.6",
+  "version": "1.0.7",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "neuromcp",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

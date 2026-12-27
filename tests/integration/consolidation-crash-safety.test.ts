@@ -463,6 +463,21 @@ print(json.dumps([first[0], len(first[1]), second[0], len(second[1])]))`;
     expect(facts(e)).toBe(1); expect(commits(e)).toHaveLength(1); expect(openIntents(e)).toEqual([]);
   });
 
+  // The id of a fact follows from its identity, so a deleted row (merged as a duplicate, or by the user) still holds it
+  // until the purge. Writing the fact again failed on that id in every run, and the batch stayed open.
+  it('a fact whose row was deleted stays deleted and does not block its batch', () => {
+    const e = fresh();
+    const fact = 'acme-api retries webhook deliveries with exponential backoff.';
+    const hash = spawnSync(PYTHON, ['-c', 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())', fact], { encoding: 'utf8' }).stdout.trim();
+    sql(e, `INSERT INTO memories (id, content_hash, content, category, project_id, is_deleted) VALUES ('${hash.slice(0, 32)}', '${hash}', '${fact}', 'fact', 'acme-api', 1);`);
+    const r = consolidate(e);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/UNIQUE constraint failed/);
+    expect(openIntents(e)).toEqual([]); expect(commits(e)).toHaveLength(1);
+    const rows = spawnSync(PYTHON, ['-c', "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"select count(*), sum(is_deleted) from memories where category='fact'\").fetchone())", path.join(e.data, 'memory.db')], { encoding: 'utf8' }).stdout.trim();
+    expect(rows).toBe('(1, 1)');
+  });
+
   // Codex review of 5d25a30 (MEDIUM): a reprocess crash after its wiki commit but before the move.
   it('reprocess-exhausted: a SIGKILL after the committed append and before the move is reconciled on restart; appended once', () => {
     const e = fresh();
@@ -2700,6 +2715,34 @@ except m.PlanConflict:
     expect(one(e, T('60 seconds').content)).toMatchObject({ valid_to: '2026-10-10', superseded_by_id: c.id });
     expect(byContent(e, T('30 seconds').content)).toHaveLength(0);                 // the stale plan wrote nothing
   });
+
+  // Security review of 27ae79d: skipping only the insert left the live fact closed by a fact that is deleted.
+  for (const mode of ['recorded plan', 'new plan'] as const) {
+    it(`a deleted fact never replaces a live one (${mode})`, () => {
+      const e = fresh();
+      const code = `
+import importlib.util, os, sqlite3, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("cs", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+def env(**kw):
+    for k in ("FAKE_REPLACES", "FAKE_REPLACED_BY", "FAKE_DUPLICATE_OF"): os.environ.pop(k, None); m.CLAUDE_ISOLATED_ENV.pop(k, None)
+    os.environ.update(kw); m.CLAUDE_ISOLATED_ENV.update(kw)
+T = lambda v: {"content": f"The acme-api request timeout is {v}.", "entity": "acme-api", "attribute": "request timeout", "kind": "current_state", "subject": "t", "confidence": "high"}
+env(); m.apply_fact_plan(m.plan_batch_facts([T("60 seconds")], "acme-api", [Path("2026-06-10-a.md")]), "acme-api", key="k0")
+s = [Path("2026-11-10-b.md")]
+env(FAKE_REPLACES="60 seconds"); recorded = m.plan_batch_facts([T("30 seconds")], "acme-api", s)
+assert any(o["op"] == "update" and o["after"]["superseded_by_id"] for o in recorded)       # the plan closes the live fact
+env(); m.apply_fact_plan(m.plan_batch_facts([T("30 seconds")], "acme-api", s), "acme-api", key="kx")
+db = sqlite3.connect(str(m.MEMORY_DB)); db.execute("UPDATE memories SET is_deleted = 1 WHERE content LIKE '%30 seconds%'"); db.commit(); db.close()
+env(FAKE_REPLACES="60 seconds")
+plan = recorded if sys.argv[2] == "recorded plan" else m.plan_batch_facts([T("30 seconds")], "acme-api", s)
+for _ in range(2): m.apply_plan_or_replan([T("30 seconds")], "acme-api", s, plan, "kb")     # second time = replay
+print("ok")`;
+      const r = spawnSync(PYTHON, ['-c', code, CONSOLIDATE, mode], { env: e.env, encoding: 'utf8', timeout: 60_000 });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(one(e, T('60 seconds').content)).toMatchObject({ valid_to: null, superseded_by_id: null });
+    });
+  }
 
   it('end to end: an open intent whose plan went stale while another window went ahead is planned again on recovery (no rollback)', () => {
     const e = fresh();

@@ -2987,6 +2987,12 @@ def index_candidates(facts: list[dict]) -> list[dict]:
     return [f if f.get("candidate") is not None else {**f, "candidate": f"legacy:{i}"} for i, f in enumerate(facts)]
 
 
+def _deleted_row(db: sqlite3.Connection, row_id: str) -> bool:
+    """The id of a fact follows from its identity, so a deleted row (merged as a duplicate, or by the user) still holds
+    it until the purge. Such a fact stays deleted: it is not written again and takes no part in the timeline."""
+    return db.execute("SELECT 1 FROM memories WHERE id = ? AND is_deleted = 1", (row_id,)).fetchone() is not None
+
+
 def plan_facts(db: sqlite3.Connection, facts: list[dict], project: str, sessions: list[str],
                outcomes: dict | None = None) -> list[dict]:
     """Decide, outside any write transaction, what every fact of one batch does: insert (with validity), corroborate an
@@ -3024,6 +3030,9 @@ def plan_facts(db: sqlite3.Connection, facts: list[dict], project: str, sessions
                     hit = db.execute("SELECT id FROM memories WHERE content_hash = ? AND is_deleted = 0 LIMIT 1", (ident,)).fetchone()
                     _set_outcome(outcomes, fact, "duplicate", hit[0] if hit else ident[:32])
                 continue
+            if _deleted_row(db, row["id"]):
+                _set_outcome(outcomes, fact, "duplicate", row["id"])
+                continue
             legacy_seen.add(ident)
             touched.append(row)
             if outcomes is not None:
@@ -3046,6 +3055,9 @@ def plan_facts(db: sqlite3.Connection, facts: list[dict], project: str, sessions
                     if not twin["new"]:
                         twin["dirty"] = True
                         touched.append(twin) if twin not in touched else None
+            continue
+        if _deleted_row(db, row["id"]):
+            _set_outcome(outcomes, fact, "duplicate", row["id"])
             continue
         if vf is None:
             instances.append(row)
@@ -3219,11 +3231,22 @@ def _embed_fact(memory_id: str, content: str) -> None:
         print(f"    WARN: fact embed skipped: {type(exc).__name__}")
 
 
+def _named_rows(op: dict) -> set[str]:
+    """The rows a plan operation newly points to as the replacement of its own row."""
+    if op.get("op") == "insert":
+        return {op.get("superseded_by_id")} - {None}
+    named = {a.get("id") for a in op.get("also_closed_add") or []}
+    if op.get("after") != op.get("before"):
+        named.add((op.get("after") or {}).get("superseded_by_id"))
+    return named - {None}
+
+
 def write_planned(db: sqlite3.Connection, ops: list[dict], project: str, key: str | None = None) -> list[tuple[str, str]]:
     """Apply recorded plan operations inside an open transaction. Returns the inserted (id, content) pairs.
     Idempotent and never against newer state (Codex reviews a211c53, c906352):
     - insert: skipped when the identity already exists (stable ids: references stay valid); a different source
-      session is then recorded as corroboration;
+      session is then recorded as corroboration. Also skipped when its row was deleted (a deleted fact
+      stays deleted), unless the plan points to it: then PlanConflict;
     - update: skipped when its application id is already on the row, or when the row already holds the planned
       state; applied only when the row still holds the state the plan was decided against; anything else raises
       PlanConflict (the transaction is rolled back and the plan is made again)."""
@@ -3260,6 +3283,12 @@ def write_planned(db: sqlite3.Connection, ops: list[dict], project: str, key: st
                 session = op["meta"].get("source_session")
                 if session:
                     corroborate(existing[0], [{"session": session, "source_date": op["meta"].get("source_date")}])
+                continue
+            if _deleted_row(db, op["id"]):
+                # Deleted since the plan was made. Skipping it is only correct when nothing else in the plan names it;
+                # otherwise a live fact would be closed by a deleted one, so the plan is stale.
+                if any(op["id"] in _named_rows(other) for other in ops):
+                    raise PlanConflict(f"row {op['id'][:8]} was deleted and the plan refers to it")
                 continue
             trust = {"high": "high", "medium": "medium", "low": "low"}.get(op.get("confidence"), "medium")
             meta = dict(op["meta"])
