@@ -3223,7 +3223,7 @@ def write_planned(db: sqlite3.Connection, ops: list[dict], project: str, key: st
     """Apply recorded plan operations inside an open transaction. Returns the inserted (id, content) pairs.
     Idempotent and never against newer state (Codex reviews a211c53, c906352):
     - insert: skipped when the identity already exists (stable ids: references stay valid); a different source
-      session is then recorded as corroboration;
+      session is then recorded as corroboration. Also skipped when its row was deleted: a deleted fact stays deleted;
     - update: skipped when its application id is already on the row, or when the row already holds the planned
       state; applied only when the row still holds the state the plan was decided against; anything else raises
       PlanConflict (the transaction is rolled back and the plan is made again)."""
@@ -3260,6 +3260,10 @@ def write_planned(db: sqlite3.Connection, ops: list[dict], project: str, key: st
                 session = op["meta"].get("source_session")
                 if session:
                     corroborate(existing[0], [{"session": session, "source_date": op["meta"].get("source_date")}])
+                continue
+            # The id follows from the identity, so a deleted row (merged as a duplicate, or by the user) still holds it
+            # until the purge. The fact stays deleted; inserting it again would fail on the id in every run.
+            if db.execute("SELECT 1 FROM memories WHERE id = ? AND is_deleted = 1", (op["id"],)).fetchone():
                 continue
             trust = {"high": "high", "medium": "medium", "low": "low"}.get(op.get("confidence"), "medium")
             meta = dict(op["meta"])

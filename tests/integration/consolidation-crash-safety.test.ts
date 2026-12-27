@@ -463,6 +463,21 @@ print(json.dumps([first[0], len(first[1]), second[0], len(second[1])]))`;
     expect(facts(e)).toBe(1); expect(commits(e)).toHaveLength(1); expect(openIntents(e)).toEqual([]);
   });
 
+  // The id of a fact follows from its identity, so a deleted row (merged as a duplicate, or by the user) still holds it
+  // until the purge. Writing the fact again failed on that id in every run, and the batch stayed open.
+  it('a fact whose row was deleted stays deleted and does not block its batch', () => {
+    const e = fresh();
+    const fact = 'acme-api retries webhook deliveries with exponential backoff.';
+    const hash = spawnSync(PYTHON, ['-c', 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())', fact], { encoding: 'utf8' }).stdout.trim();
+    sql(e, `INSERT INTO memories (id, content_hash, content, category, project_id, is_deleted) VALUES ('${hash.slice(0, 32)}', '${hash}', '${fact}', 'fact', 'acme-api', 1);`);
+    const r = consolidate(e);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/UNIQUE constraint failed/);
+    expect(openIntents(e)).toEqual([]); expect(commits(e)).toHaveLength(1);
+    const rows = spawnSync(PYTHON, ['-c', "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"select count(*), sum(is_deleted) from memories where category='fact'\").fetchone())", path.join(e.data, 'memory.db')], { encoding: 'utf8' }).stdout.trim();
+    expect(rows).toBe('(1, 1)');
+  });
+
   // Codex review of 5d25a30 (MEDIUM): a reprocess crash after its wiki commit but before the move.
   it('reprocess-exhausted: a SIGKILL after the committed append and before the move is reconciled on restart; appended once', () => {
     const e = fresh();
