@@ -2716,6 +2716,34 @@ except m.PlanConflict:
     expect(byContent(e, T('30 seconds').content)).toHaveLength(0);                 // the stale plan wrote nothing
   });
 
+  // Security review of 27ae79d: skipping only the insert left the live fact closed by a fact that is deleted.
+  for (const mode of ['recorded plan', 'new plan'] as const) {
+    it(`a deleted fact never replaces a live one (${mode})`, () => {
+      const e = fresh();
+      const code = `
+import importlib.util, os, sqlite3, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("cs", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+def env(**kw):
+    for k in ("FAKE_REPLACES", "FAKE_REPLACED_BY", "FAKE_DUPLICATE_OF"): os.environ.pop(k, None); m.CLAUDE_ISOLATED_ENV.pop(k, None)
+    os.environ.update(kw); m.CLAUDE_ISOLATED_ENV.update(kw)
+T = lambda v: {"content": f"The acme-api request timeout is {v}.", "entity": "acme-api", "attribute": "request timeout", "kind": "current_state", "subject": "t", "confidence": "high"}
+env(); m.apply_fact_plan(m.plan_batch_facts([T("60 seconds")], "acme-api", [Path("2026-06-10-a.md")]), "acme-api", key="k0")
+s = [Path("2026-11-10-b.md")]
+env(FAKE_REPLACES="60 seconds"); recorded = m.plan_batch_facts([T("30 seconds")], "acme-api", s)
+assert any(o["op"] == "update" and o["after"]["superseded_by_id"] for o in recorded)       # the plan closes the live fact
+env(); m.apply_fact_plan(m.plan_batch_facts([T("30 seconds")], "acme-api", s), "acme-api", key="kx")
+db = sqlite3.connect(str(m.MEMORY_DB)); db.execute("UPDATE memories SET is_deleted = 1 WHERE content LIKE '%30 seconds%'"); db.commit(); db.close()
+env(FAKE_REPLACES="60 seconds")
+plan = recorded if sys.argv[2] == "recorded plan" else m.plan_batch_facts([T("30 seconds")], "acme-api", s)
+for _ in range(2): m.apply_plan_or_replan([T("30 seconds")], "acme-api", s, plan, "kb")     # second time = replay
+print("ok")`;
+      const r = spawnSync(PYTHON, ['-c', code, CONSOLIDATE, mode], { env: e.env, encoding: 'utf8', timeout: 60_000 });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(one(e, T('60 seconds').content)).toMatchObject({ valid_to: null, superseded_by_id: null });
+    });
+  }
+
   it('end to end: an open intent whose plan went stale while another window went ahead is planned again on recovery (no rollback)', () => {
     const e = fresh();
     for (const n of fs.readdirSync(path.join(e.data, 'raw', 'sessions'))) fs.rmSync(path.join(e.data, 'raw', 'sessions', n));

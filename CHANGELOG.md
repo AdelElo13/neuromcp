@@ -14,7 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows from its content, and a deleted row keeps its id until the purge after
   30 days. When a batch still had to write that fact, it failed each time with
   `UNIQUE constraint failed: memories.id` and its sessions stayed queued. The
-  fact now stays deleted and the rest of the batch is written.
+  fact now stays deleted, never replaces a live fact, and the rest of the batch
+  is written.
 
 ## [1.0.6] — 2026-12-23
 
